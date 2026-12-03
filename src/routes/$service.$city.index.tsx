@@ -1,22 +1,47 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
-import { fallback, zodValidator } from "@tanstack/zod-adapter";
-import { useEffect, useMemo, useState } from "react";
+import { zodValidator } from "@tanstack/zod-adapter";
+import { MapPin, SlidersHorizontal, ArrowUpDown, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
+import { ClinicCard } from "@/components/ClinicCard";
+import { ClinicMap } from "@/components/ClinicMap";
+import { SiteHeader } from "@/components/SiteHeader";
 import {
   getCity,
-  getPriceLevelInfo,
-  priceLabel,
   serviceLabels,
   type CitySlug,
   type ServiceSlug,
 } from "@/lib/clinics-data";
-import { fetchClinicsByCity } from "@/lib/db";
-import { type DatabaseClinic } from "@/lib/supabase";
+import {
+  ALL_SERVICES,
+  NEARBY_CITIES,
+  formatClinicCount,
+  getLatestUpdatedDate,
+  hasEnglishLanguage,
+  hasEveningOrWeekendHours,
+  hasSportsInjurySpecialty,
+  hasValidCoordinates,
+  normalizeNeighborhood,
+  parsePostalAddress,
+  sortRecommended,
+} from "@/lib/clinic-utils";
+import {
+  fetchAvailableCitiesForService,
+  fetchAvailableServicesInCity,
+  fetchClinicsByCity,
+} from "@/lib/db";
+import type { DatabaseClinic } from "@/lib/supabase";
 
-const sortOptions = ["rating", "reviews", "name", "distance"] as const;
+const sortOptions = ["recommended", "distance", "rating", "price"] as const;
+type SortOption = (typeof sortOptions)[number];
+
+const PAGE_SIZE = 20;
 
 // Haversine great-circle distance in km between two WGS84 points.
-function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+function distanceKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
   const R = 6371;
   const toRad = (d: number) => (d * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
@@ -27,29 +52,50 @@ function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: numb
   return 2 * R * Math.asin(Math.sqrt(s));
 }
 
+// All search params are optional so clean URLs like /naprapat/stockholm
+// respond directly with 200 without redirecting to ?q=&omrade=&sort=...
 const searchSchema = z.object({
-  q: fallback(z.string(), "").default(""),
-  omrade: fallback(z.string(), "").default(""),
-  sort: fallback(z.enum(sortOptions), "rating").default("rating"),
+  q: z.string().optional(),
+  omrade: z.string().optional(),
+  sort: z.enum(sortOptions).optional(),
+  boka: z.boolean().optional(),
+  kvall: z.boolean().optional(),
+  engelska: z.boolean().optional(),
+  idrott: z.boolean().optional(),
+  pris: z.coerce.number().int().min(1).max(3).optional(),
 });
 
-interface Faq { q: string; a: string; }
-function getCityFaqs(cityName: string, serviceLabel: string): Faq[] {
-  const singularLower = serviceLabel.toLowerCase();
-  const definiteLower = singularLower === "massage" ? "massagen" : `${singularLower}en`;
-  
+type SearchParams = z.infer<typeof searchSchema>;
+
+interface FaqItem {
+  q: string;
+  a: string;
+  hasComparisonLink?: boolean;
+}
+
+function getCityFaqs(cityName: string, service: ServiceSlug): FaqItem[] {
+  const singularLower = serviceLabels[service].singular.toLowerCase();
+  const definiteLower =
+    singularLower === "massage" ? "massagen" : `${singularLower}en`;
+
+  const priceAnswer =
+    service === "fysioterapeut"
+      ? `Hos en fysioterapeut med regionavtal i ${cityName} betalar du vanlig patientavgift och högkostnadsskyddet gäller. Ett privat besök kostar oftast 600–900 kr.`
+      : `Ett förstabesök hos en ${singularLower} i ${cityName} kostar typiskt 600–900 kr. Uppföljande behandlingar ligger på 550–800 kr. Många kliniker accepterar friskvårdsbidrag.`;
+
   return [
     {
       q: `Vad kostar ett besök hos en ${singularLower} i ${cityName}?`,
-      a: `Ett förstabesök hos en ${singularLower} i ${cityName} kostar typiskt 600–900 kr. Uppföljande behandlingar ligger på 550–800 kr. Många kliniker accepterar friskvårdsbidrag.`,
+      a: priceAnswer,
     },
     {
       q: `Hur vet jag att ${definiteLower} är legitimerad eller certifierad?`,
-      a: `Alla naprapater och kiropraktorer vi listar har legitimation från Socialstyrelsen. Massörer är certifierade med godkänd yrkesutbildning. Du kan verifiera legitimationer via Socialstyrelsens register (HOSP).`,
+      a: `Alla naprapater, kiropraktorer och fysioterapeuter vi listar har legitimation från Socialstyrelsen. Massörer har certifierad yrkesutbildning. Du kan verifiera legitimationer via Socialstyrelsens register (HOSP).`,
     },
     {
       q: `Naprapat, kiropraktor eller massage – vad passar mig?`,
-      a: `Naprapati kombinerar manipulation och mjukdelsbehandling för rörelseapparaten. Kiropraktik fokuserar mer på ryggrad och ledmanipulation. Massage inriktar sig på mjukdelsbehandling, muskelspänningar och cirkulation.`,
+      a: `Naprapater och kiropraktorer utreder och behandlar besvär i rygg, nacke, leder och muskler med manuell behandling och träning, medan massage främst fokuserar på muskelspänningar och avslappning. Vid behov av långsiktig rehabilitering eller regionansluten vård är fysioterapeut ofta ett bra förstahandsval.`,
+      hasComparisonLink: true,
     },
   ];
 }
@@ -59,21 +105,43 @@ export const Route = createFileRoute("/$service/$city/")({
   loader: async ({ params }) => {
     const city = getCity(params.city);
     if (!city) throw notFound();
-    
+
     const serviceSlug = params.service as ServiceSlug;
-    const clinics = await fetchClinicsByCity(city.slug as CitySlug, serviceSlug);
-    
-    return { city, clinics, service: serviceSlug };
+    const nearbyCandidates = NEARBY_CITIES[city.slug as CitySlug] ?? [];
+
+    const [clinics, availableNearbySlugs, availableServicesInCity] =
+      await Promise.all([
+        fetchClinicsByCity(city.slug as CitySlug, serviceSlug),
+        fetchAvailableCitiesForService(serviceSlug, nearbyCandidates),
+        fetchAvailableServicesInCity(city.slug as CitySlug),
+      ]);
+
+    const nearbyCities = availableNearbySlugs
+      .map((slug) => getCity(slug))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+    const otherServices = ALL_SERVICES.filter(
+      (s) => s !== serviceSlug && availableServicesInCity.includes(s)
+    );
+
+    return {
+      city,
+      clinics,
+      service: serviceSlug,
+      nearbyCities,
+      otherServices,
+    };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return {};
     const { city, clinics, service } = loaderData;
     const label = serviceLabels[service];
     const canonicalUrl = `https://nakima.se/${service}/${city.slug}`;
-    const title = `${label.plural} i ${city.name} – ${clinics.length} kliniker | Nakima`;
-    const description = `Hitta ${label.singular.toLowerCase()} i ${city.name}. ${clinics.length} redaktionellt granskade kliniker med betyg, priser och direktbokning. Uppdaterad ${new Date().getFullYear()}.`;
-    const faqs = getCityFaqs(city.name, label.singular);
-    
+    const countText = formatClinicCount(clinics.length);
+    const title = `${label.plural} i ${city.name} – ${countText} | Nakima`;
+    const description = `Hitta ${label.singular.toLowerCase()} i ${city.name}. ${countText} med betyg, priser och direktbokning. Uppdaterad ${new Date().getFullYear()}.`;
+    const faqs = getCityFaqs(city.name, service);
+
     return {
       meta: [
         { title },
@@ -94,24 +162,30 @@ export const Route = createFileRoute("/$service/$city/")({
             "@type": "ItemList",
             name: `${label.plural} i ${city.name}`,
             numberOfItems: clinics.length,
-            itemListElement: clinics.map((c: DatabaseClinic, i: number) => ({
-              "@type": "ListItem",
-              position: i + 1,
-              item: {
-                "@type": "MedicalBusiness",
-                "@id": `https://nakima.se/${service}/${city.slug}/${c.slug}`,
-                name: c.name,
-                url: `https://nakima.se/${service}/${city.slug}/${c.slug}`,
-                address: {
-                  "@type": "PostalAddress",
-                  streetAddress: c.street,
-                  addressLocality: c.city,
-                  postalCode: c.postal ? c.postal.split(" ")[0] : "",
-                  addressCountry: "SE",
+            itemListElement: clinics.map((c: DatabaseClinic, i: number) => {
+              const { postalCode, addressLocality } = parsePostalAddress(
+                c.postal,
+                c.city || city.name
+              );
+              return {
+                "@type": "ListItem",
+                position: i + 1,
+                item: {
+                  "@type": "MedicalBusiness",
+                  "@id": `https://nakima.se/${service}/${city.slug}/${c.slug}`,
+                  name: c.name,
+                  url: `https://nakima.se/${service}/${city.slug}/${c.slug}`,
+                  address: {
+                    "@type": "PostalAddress",
+                    streetAddress: c.street || "",
+                    addressLocality,
+                    postalCode,
+                    addressCountry: "SE",
+                  },
+                  ...(c.phone ? { telephone: c.phone } : {}),
                 },
-                telephone: c.phone,
-              },
-            })),
+              };
+            }),
           }),
         },
         {
@@ -120,9 +194,24 @@ export const Route = createFileRoute("/$service/$city/")({
             "@context": "https://schema.org",
             "@type": "BreadcrumbList",
             itemListElement: [
-              { "@type": "ListItem", position: 1, name: "Nakima", item: "https://nakima.se/" },
-              { "@type": "ListItem", position: 2, name: label.singular, item: canonicalUrl },
-              { "@type": "ListItem", position: 3, name: city.name, item: canonicalUrl },
+              {
+                "@type": "ListItem",
+                position: 1,
+                name: "Nakima",
+                item: "https://nakima.se/",
+              },
+              {
+                "@type": "ListItem",
+                position: 2,
+                name: label.singular,
+                item: canonicalUrl,
+              },
+              {
+                "@type": "ListItem",
+                position: 3,
+                name: city.name,
+                item: canonicalUrl,
+              },
             ],
           }),
         },
@@ -131,7 +220,7 @@ export const Route = createFileRoute("/$service/$city/")({
           children: JSON.stringify({
             "@context": "https://schema.org",
             "@type": "FAQPage",
-            mainEntity: faqs.map((f: Faq) => ({
+            mainEntity: faqs.map((f) => ({
               "@type": "Question",
               name: f.q,
               acceptedAnswer: { "@type": "Answer", text: f.a },
@@ -146,7 +235,7 @@ export const Route = createFileRoute("/$service/$city/")({
     <div className="min-h-screen bg-paper text-ink flex items-center justify-center px-6">
       <div className="max-w-md text-center">
         <h1 className="font-serif text-3xl mb-3">Något gick fel</h1>
-        <p className="text-ink-soft">{error?.message || "Ett fel uppstod"}</p>
+        <p className="text-[#55635A]">{error?.message || "Ett fel uppstod"}</p>
       </div>
     </div>
   ),
@@ -154,10 +243,10 @@ export const Route = createFileRoute("/$service/$city/")({
     <div className="min-h-screen bg-paper text-ink flex items-center justify-center px-6">
       <div className="max-w-md text-center">
         <h1 className="font-serif text-4xl mb-3">Sidan hittades inte</h1>
-        <p className="text-ink-soft mb-6">
-          Vi täcker just nu Stockholm, Göteborg och Malmö.
+        <p className="text-[#55635A] mb-6">
+          Den här staden eller tjänsten finns inte i vår katalog ännu.
         </p>
-        <Link to="/" className="underline text-orange">
+        <Link to="/" className="underline text-ink">
           Till startsidan
         </Link>
       </div>
@@ -165,23 +254,50 @@ export const Route = createFileRoute("/$service/$city/")({
   ),
 });
 
-const sortLabels: Record<(typeof sortOptions)[number], string> = {
-  rating: "Betyg",
-  reviews: "Antal omdömen",
-  name: "A–Ö",
+const sortLabels: Record<SortOption, string> = {
+  recommended: "Rekommenderade",
   distance: "Närmast mig",
+  rating: "Betyg",
+  price: "Pris",
 };
 
 function CityPage() {
-  const { city, clinics, service } = Route.useLoaderData();
-  const { q, omrade, sort } = Route.useSearch();
+  const { city, clinics, service, nearbyCities, otherServices } =
+    Route.useLoaderData();
+  const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+
+  const q = search.q ?? "";
+  const omrade = search.omrade ?? "";
+  const sort: SortOption = search.sort ?? "recommended";
+  const boka = Boolean(search.boka);
+  const kvall = Boolean(search.kvall);
+  const engelska = Boolean(search.engelska);
+  const idrott = Boolean(search.idrott);
+  const pris = search.pris;
+
   const label = serviceLabels[service];
-  const faqs = getCityFaqs(city.name, label.singular);
+  const faqs = getCityFaqs(city.name, service);
+  const latestUpdated = useMemo(() => getLatestUpdatedDate(clinics), [clinics]);
 
-  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
-  const [geoStatus, setGeoStatus] = useState<"idle" | "loading" | "denied" | "unavailable">("idle");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
+  const [mobileView, setMobileView] = useState<"list" | "map">("list");
+  const [mobileSheet, setMobileSheet] = useState<"filter" | "sort" | null>(null);
+  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(
+    null
+  );
+  const [geoStatus, setGeoStatus] = useState<
+    "idle" | "loading" | "denied" | "unavailable"
+  >("idle");
+  const desktopSearchRef = useRef<HTMLInputElement | null>(null);
 
+  // Reset pagination when filters change
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [q, omrade, sort, boka, kvall, engelska, idrott, pris, city.slug, service]);
+
+  // Restore cached geolocation
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
@@ -198,6 +314,29 @@ function CityPage() {
     }
   }, []);
 
+  const updateSearch = (patch: Partial<SearchParams>) => {
+    navigate({
+      search: (prev: SearchParams) => {
+        const merged: SearchParams = { ...prev, ...patch };
+        const cleaned: SearchParams = {};
+        if (merged.q && merged.q.trim()) cleaned.q = merged.q;
+        if (merged.omrade && merged.omrade.trim()) cleaned.omrade = merged.omrade;
+        if (merged.sort && merged.sort !== "recommended") cleaned.sort = merged.sort;
+        if (merged.boka) cleaned.boka = true;
+        if (merged.kvall) cleaned.kvall = true;
+        if (merged.engelska) cleaned.engelska = true;
+        if (merged.idrott) cleaned.idrott = true;
+        if (merged.pris) cleaned.pris = merged.pris;
+        return cleaned;
+      },
+      replace: true,
+    });
+  };
+
+  const resetFilters = () => {
+    navigate({ search: {}, replace: true });
+  };
+
   const requestLocation = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setGeoStatus("unavailable");
@@ -207,9 +346,7 @@ function CityPage() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setUserPos((prev) =>
-          prev && prev.lat === next.lat && prev.lng === next.lng ? prev : next
-        );
+        setUserPos(next);
         try {
           window.localStorage.setItem(
             "nakima:userpos",
@@ -226,211 +363,391 @@ function CityPage() {
     );
   };
 
-  const clearLocation = () => {
-    setUserPos(null);
-    try {
-      window.localStorage.removeItem("nakima:userpos");
-    } catch {
-      /* ignore */
+  const handleSortChange = (nextSort: SortOption) => {
+    if (nextSort === "distance" && !userPos) {
+      requestLocation();
+    } else {
+      updateSearch({ sort: nextSort });
     }
-    updateSearch({ sort: "rating" });
   };
 
-  const neighborhoods = useMemo<string[]>(
-    () =>
-      Array.from(
-        new Set<string>(clinics.map((c: DatabaseClinic) => c.neighborhood).filter(Boolean))
-      ).sort((a, b) => a.localeCompare(b, "sv")),
+  // Normalized neighborhoods list (deduplicated & cleaned)
+  const neighborhoods = useMemo<string[]>(() => {
+    const set = new Set<string>();
+    for (const c of clinics) {
+      const norm = normalizeNeighborhood(c.neighborhood, city.slug);
+      if (norm) set.add(norm);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "sv"));
+  }, [clinics, city.slug]);
+
+  // Dynamic data-driven availability for filter toggles
+  const filterCapabilities = useMemo(() => {
+    const hasBooking = clinics.some((c) => Boolean(c.booking_url));
+    const hasEveningWeekend = clinics.some(hasEveningOrWeekendHours);
+    const hasEnglish = clinics.some(hasEnglishLanguage);
+    const hasSports = clinics.some(hasSportsInjurySpecialty);
+    const hasPriceLevel = clinics.some((c) => c.price_level != null);
+    const hasPriceSek = clinics.some(
+      (c) => c.price_first_visit_sek != null && c.price_first_visit_sek > 0
+    );
+    return {
+      hasBooking,
+      hasEveningWeekend,
+      hasEnglish,
+      hasSports,
+      hasPriceLevel,
+      hasPriceSek,
+    };
+  }, [clinics]);
+
+  // Summary counts for "Kort svar"
+  const onlineBookingCount = useMemo(
+    () => clinics.filter((c) => Boolean(c.booking_url)).length,
+    [clinics]
+  );
+  const regionavtalCount = useMemo(
+    () => clinics.filter((c) => Boolean(c.has_regionavtal)).length,
     [clinics]
   );
 
+  // Distance calculation when user shared location
   const withDistance = useMemo(() => {
-    if (!userPos) return clinics.map((c: DatabaseClinic) => ({ clinic: c, distance: null as number | null }));
-    return clinics.map((c: DatabaseClinic) => ({
-      clinic: c,
+    return clinics.map((clinic) => ({
+      clinic,
       distance:
-        c.lat != null && c.lng != null
-          ? distanceKm(userPos, { lat: c.lat, lng: c.lng })
+        userPos && hasValidCoordinates(clinic)
+          ? distanceKm(userPos, { lat: clinic.lat!, lng: clinic.lng! })
           : null,
     }));
   }, [clinics, userPos]);
 
+  // Filtered and sorted clinic list
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    let list = withDistance.filter(({ clinic: c }: { clinic: DatabaseClinic; distance: number | null }) => {
-      if (omrade && c.neighborhood !== omrade) return false;
+    const list = withDistance.filter(({ clinic }) => {
+      if (omrade) {
+        const norm = normalizeNeighborhood(clinic.neighborhood, city.slug);
+        if (norm !== omrade) return false;
+      }
+      if (boka && !clinic.booking_url) return false;
+      if (kvall && !hasEveningOrWeekendHours(clinic)) return false;
+      if (engelska && !hasEnglishLanguage(clinic)) return false;
+      if (idrott && !hasSportsInjurySpecialty(clinic)) return false;
+      if (pris && clinic.price_level !== pris) return false;
       if (!needle) return true;
       return (
-        c.name.toLowerCase().includes(needle) ||
-        (c.neighborhood && c.neighborhood.toLowerCase().includes(needle)) ||
-        (c.street && c.street.toLowerCase().includes(needle))
+        clinic.name.toLowerCase().includes(needle) ||
+        (clinic.neighborhood &&
+          clinic.neighborhood.toLowerCase().includes(needle)) ||
+        (clinic.street && clinic.street.toLowerCase().includes(needle))
       );
     });
-    list = [...list].sort((a, b) => {
+
+    return [...list].sort((a, b) => {
       if (sort === "distance" && userPos) {
         const ad = a.distance ?? Infinity;
         const bd = b.distance ?? Infinity;
         if (ad !== bd) return ad - bd;
       }
-      if (sort === "reviews") {
-        const ar = a.clinic.reviewCount ?? -1;
-        const br = b.clinic.reviewCount ?? -1;
-        return br - ar;
+      if (sort === "rating") {
+        const aRev = a.clinic.reviewCount ?? a.clinic.review_count ?? 0;
+        const bRev = b.clinic.reviewCount ?? b.clinic.review_count ?? 0;
+        const aRat = aRev > 0 ? (a.clinic.rating ?? -1) : -1;
+        const bRat = bRev > 0 ? (b.clinic.rating ?? -1) : -1;
+        if (bRat !== aRat) return bRat - aRat;
+        return bRev - aRev;
       }
-      if (sort === "name") return a.clinic.name.localeCompare(b.clinic.name, "sv");
-      
-      if (a.clinic.featured !== b.clinic.featured) return a.clinic.featured ? -1 : 1;
-      
-      const arat = a.clinic.rating ?? -1;
-      const brat = b.clinic.rating ?? -1;
-      if (brat !== arat) return brat - arat;
-      
-      const arev = a.clinic.reviewCount ?? -1;
-      const brev = b.clinic.reviewCount ?? -1;
-      return brev - arev;
+      if (sort === "price") {
+        const ap = a.clinic.price_first_visit_sek ?? (a.clinic.price_level ? a.clinic.price_level * 1000 : Infinity);
+        const bp = b.clinic.price_first_visit_sek ?? (b.clinic.price_level ? b.clinic.price_level * 1000 : Infinity);
+        if (ap !== bp) return ap - bp;
+      }
+      return sortRecommended(a.clinic, b.clinic);
     });
-    return list;
-  }, [withDistance, q, omrade, sort, userPos]);
+  }, [
+    withDistance,
+    q,
+    omrade,
+    sort,
+    boka,
+    kvall,
+    engelska,
+    idrott,
+    pris,
+    userPos,
+    city.slug,
+  ]);
 
-  const matchedCityName = useMemo(() => {
-    const input = q.trim().toLowerCase();
-    if (!input) return null;
-    if (input.includes("göteborg") || input.includes("goteborg") || input.includes("gbg")) return { slug: "goteborg", name: "Göteborg" };
-    if (input.includes("malmö") || input.includes("malmo")) return { slug: "malmo", name: "Malmö" };
-    if (input.includes("uppsala")) return { slug: "uppsala", name: "Uppsala" };
-    if (input.includes("västerås") || input.includes("vasteras")) return { slug: "vasteras", name: "Västerås" };
-    if (input.includes("örebro") || input.includes("orebro")) return { slug: "orebro", name: "Örebro" };
-    if (input.includes("norrköping") || input.includes("norrkoping")) return { slug: "norrkoping", name: "Norrköping" };
-    if (input.includes("linköping") || input.includes("linkoping")) return { slug: "linkoping", name: "Linköping" };
-    if (input.includes("helsingborg") || input.includes("hbg")) return { slug: "helsingborg", name: "Helsingborg" };
-    if (input.includes("jönköping") || input.includes("jonkoping") || input.includes("jkpg")) return { slug: "jonkoping", name: "Jönköping" };
-    if (input.includes("umeå") || input.includes("umea")) return { slug: "umea", name: "Umeå" };
-    if (input.includes("borås") || input.includes("boras")) return { slug: "boras", name: "Borås" };
-    if (input.includes("stockholm")) return { slug: "stockholm", name: "Stockholm" };
-    return null;
-  }, [q]);
+  const visibleItems = filtered.slice(0, visibleCount);
+  const remainingCount = Math.max(0, filtered.length - visibleItems.length);
 
-  const updateSearch = (patch: Partial<{ q: string; omrade: string; sort: (typeof sortOptions)[number] }>) => {
-    navigate({
-      search: (prev: { q: string; omrade: string; sort: (typeof sortOptions)[number] }) => ({ ...prev, ...patch }),
-      replace: true,
+  // Active filter chips (for mobile badge count & removable pills)
+  const activeFilters: Array<{ key: string; label: string; onRemove: () => void }> = [];
+  if (q.trim()) {
+    activeFilters.push({
+      key: "q",
+      label: `"${q.trim()}"`,
+      onRemove: () => updateSearch({ q: undefined }),
     });
-  };
+  }
+  if (omrade) {
+    activeFilters.push({
+      key: "omrade",
+      label: omrade,
+      onRemove: () => updateSearch({ omrade: undefined }),
+    });
+  }
+  if (boka) {
+    activeFilters.push({
+      key: "boka",
+      label: "Boka online",
+      onRemove: () => updateSearch({ boka: undefined }),
+    });
+  }
+  if (kvall) {
+    activeFilters.push({
+      key: "kvall",
+      label: "Öppet kväll & helg",
+      onRemove: () => updateSearch({ kvall: undefined }),
+    });
+  }
+  if (engelska) {
+    activeFilters.push({
+      key: "engelska",
+      label: "Behandlar på engelska",
+      onRemove: () => updateSearch({ engelska: undefined }),
+    });
+  }
+  if (idrott) {
+    activeFilters.push({
+      key: "idrott",
+      label: "Idrottsskador",
+      onRemove: () => updateSearch({ idrott: undefined }),
+    });
+  }
+  if (pris) {
+    activeFilters.push({
+      key: "pris",
+      label: pris === 1 ? "Prisnivå: Låg" : pris === 2 ? "Prisnivå: Medel" : "Prisnivå: Hög",
+      onRemove: () => updateSearch({ pris: undefined }),
+    });
+  }
 
-  const resetFilters = () => {
-    navigate({ search: { q: "", omrade: "", sort: "rating" as const }, replace: true });
-  };
+  // Alphabetical list of ALL clinics for SEO (Section 10)
+  const alphabeticalClinics = useMemo(
+    () => [...clinics].sort((a, b) => a.name.localeCompare(b.name, "sv")),
+    [clinics]
+  );
+
+  const rangeText =
+    filtered.length === 0
+      ? `Visar 0 av ${formatClinicCount(clinics.length)}`
+      : `Visar 1–${visibleItems.length} av ${formatClinicCount(filtered.length)}`;
+
+  const neighborhoodCountText =
+    neighborhoods.length === 1
+      ? "1 stadsdel"
+      : `${neighborhoods.length} stadsdelar`;
 
   return (
-    <div className="min-h-screen bg-paper text-ink font-sans">
-      {/* Nav */}
-      <nav className="max-w-7xl mx-auto flex items-center justify-between px-6 py-8">
-        <Link to="/" className="font-serif text-2xl font-bold tracking-tight text-ink">
-          Nakima<span className="text-orange">.</span>
-        </Link>
-        <div className="hidden md:flex items-center gap-10 text-sm font-medium uppercase tracking-widest">
-          <Link to="/magasin" className="hover:text-orange transition-colors">
-            Magasin
-          </Link>
-          <a href="#kliniker" className="hover:text-orange transition-colors">
-            Sök klinik
-          </a>
-          <Link
-            to="/kontakt"
-            search={{ amne: "klinik" }}
-            className="hover:text-orange transition-colors"
-          >
-            För kliniker
-          </Link>
-        </div>
-        <Link
-          to="/kontakt"
-          className="border border-ink text-ink px-5 py-2 text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors"
-        >
-          Kontakta oss
-        </Link>
-      </nav>
+    <div className="min-h-screen bg-paper text-ink font-sans pb-16 lg:pb-0">
+      {/* 1. Sidhuvud */}
+      <SiteHeader
+        activeService={service}
+        onMobileSearchClick={() => setMobileSheet("filter")}
+      />
 
-      {/* Breadcrumbs */}
-      <div className="max-w-7xl mx-auto px-6 pt-4 pb-2 text-xs uppercase tracking-widest text-ink-soft">
-        <Link to="/" className="hover:text-orange">
+      {/* 2. Brödsmulor */}
+      <nav
+        aria-label="Brödsmulor"
+        className="max-w-7xl mx-auto px-4 md:px-6 pt-4 pb-2 text-xs uppercase tracking-widest text-[#55635A]"
+      >
+        <Link to="/" className="hover:underline text-[#55635A]">
           Nakima
         </Link>
-        <span className="mx-2">/</span>
-        <span>{label.singular}</span>
-        <span className="mx-2">/</span>
-        <span className="text-ink">{city.name}</span>
-      </div>
-
-      {/* Hero */}
-      <header className="max-w-7xl mx-auto px-6 pt-8 pb-12 border-b border-ink/10">
-        <span className="inline-block bg-sage text-ink px-3 py-1 text-[10px] font-bold uppercase tracking-widest mb-6">
-          Stadsguide · {city.region}
+        <span className="mx-2" aria-hidden="true">
+          /
         </span>
-        <h1 className="font-serif text-5xl md:text-7xl leading-[1.05] tracking-tight mb-6 max-w-4xl">
-          {label.plural} i <span className="italic text-orange">{city.name}</span>
+        <span>{label.singular}</span>
+        <span className="mx-2" aria-hidden="true">
+          /
+        </span>
+        <span className="text-ink">{city.name}</span>
+      </nav>
+
+      {/* 3. Rubrikblock */}
+      <header className="max-w-7xl mx-auto px-4 md:px-6 pt-5 pb-6 md:pt-7 md:pb-8">
+        <span className="inline-block bg-sage text-ink px-3 py-1 text-[10px] font-bold uppercase tracking-widest mb-4">
+          STADSGUIDE · {city.region}
+        </span>
+        <h1 className="font-serif text-[40px] md:text-6xl leading-[1.05] tracking-tight mb-4 max-w-4xl">
+          {label.plural} i{" "}
+          <span className="italic text-orange">{city.name}</span>
         </h1>
-        <p className="text-lg text-ink-soft max-w-2xl leading-relaxed">{city.intro}</p>
-        <div className="mt-8 flex flex-wrap gap-6 text-sm text-ink-soft">
-          <div>
-            <span className="font-serif text-3xl text-ink mr-2">{clinics.length}</span>
-            listade kliniker
-          </div>
-          {clinics.some(c => c.rating !== null && c.rating !== undefined) && (
-            <div>
-              <span className="font-serif text-3xl text-ink mr-2">
-                {(
-                  (() => {
-                    const ratedClinics = clinics.filter(c => c.rating !== null && c.rating !== undefined);
-                    return ratedClinics.reduce((s: number, c: DatabaseClinic) => s + (c.rating || 0), 0) / ratedClinics.length;
-                  })()
-                ).toFixed(1)}
-              </span>
-              snittbetyg
-            </div>
+        <p className="text-xs md:text-sm text-[#55635A] flex flex-wrap items-center gap-x-2 gap-y-1">
+          {latestUpdated && (
+            <>
+              <span>Uppdaterad {latestUpdated}</span>
+              <span aria-hidden="true">·</span>
+            </>
           )}
-          <div>
-            <span className="font-serif text-3xl text-ink mr-2">{neighborhoods.length}</span>
-            stadsdelar
-          </div>
-        </div>
+          <span>Granskad av Nakimas redaktion</span>
+          <span aria-hidden="true">·</span>
+          <Link
+            to="/sa-granskar-vi"
+            className="underline underline-offset-4 text-ink hover:opacity-80"
+          >
+            Så granskar vi kliniker
+          </Link>
+        </p>
       </header>
 
-      {/* Filters */}
-      <section id="kliniker" className="max-w-7xl mx-auto px-6 pt-12">
-        <div className="border border-ink/15 bg-sage/30 p-5 md:p-6">
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_auto] gap-3 md:gap-4 md:items-end">
+      {/* 4. Rutan "Kort svar" (SSR HTML) */}
+      <section
+        aria-label="Kort svar"
+        className="max-w-7xl mx-auto px-4 md:px-6 pb-6 md:pb-8"
+      >
+        <div className="bg-white border border-ink/12 p-5 md:p-7">
+          <div className="text-[11px] font-bold uppercase tracking-widest text-[#55635A] mb-2">
+            KORT SVAR
+          </div>
+
+          {service === "fysioterapeut" ? (
+            <>
+              <p className="hidden md:block text-base text-ink leading-relaxed mb-5 max-w-3xl">
+                Med regionavtal betalar du patientavgift och högkostnadsskyddet
+                gäller. I många regioner kan du söka direkt utan remiss. Här
+                jämför du {formatClinicCount(clinics.length)}
+                {neighborhoods.length > 0
+                  ? ` i ${neighborhoodCountText}`
+                  : ""}
+                .
+              </p>
+              <p className="md:hidden text-sm text-ink leading-relaxed mb-4">
+                Med regionavtal betalar du patientavgift och högkostnadsskyddet
+                gäller. I många regioner kan du söka direkt utan remiss.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="hidden md:block text-base text-ink leading-relaxed mb-5 max-w-3xl">
+                Ett första besök hos en {label.singular.toLowerCase()} i{" "}
+                {city.name} kostar oftast <strong>600–900 kr</strong>. Du
+                behöver ingen remiss och kan boka direkt. Här jämför du{" "}
+                {formatClinicCount(clinics.length)}
+                {neighborhoods.length > 0
+                  ? ` i ${neighborhoodCountText}`
+                  : ""}
+                .
+              </p>
+              <p className="md:hidden text-sm text-ink leading-relaxed mb-4">
+                Första besöket kostar oftast <strong>600–900 kr</strong>. Ingen
+                remiss behövs.
+              </p>
+            </>
+          )}
+
+          <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 pt-4 border-t border-ink/12">
+            <div>
+              <dt className="font-serif text-xl md:text-2xl text-ink">
+                600–900 kr
+              </dt>
+              <dd className="text-xs text-[#55635A] mt-0.5">
+                {service === "fysioterapeut"
+                  ? "Privat första besök"
+                  : "Första besöket"}
+              </dd>
+            </div>
+
+            {service === "fysioterapeut" ? (
+              regionavtalCount > 0 ? (
+                <div>
+                  <dt className="font-serif text-xl md:text-2xl text-ink">
+                    {regionavtalCount}
+                  </dt>
+                  <dd className="text-xs text-[#55635A] mt-0.5">Regionavtal</dd>
+                </div>
+              ) : null
+            ) : (
+              <div>
+                <dt className="font-serif text-xl md:text-2xl text-ink">
+                  Ingen remiss
+                </dt>
+                <dd className="text-xs text-[#55635A] mt-0.5">
+                  Boka direkt hos kliniken
+                </dd>
+              </div>
+            )}
+
+            <div>
+              <dt className="font-serif text-xl md:text-2xl text-ink">
+                {clinics.length}
+              </dt>
+              <dd className="text-xs text-[#55635A] mt-0.5">
+                {clinics.length === 1 ? "Klinik" : "Kliniker"}
+                {neighborhoods.length > 0 ? ` i ${neighborhoodCountText}` : ""}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="font-serif text-xl md:text-2xl text-ink">
+                {onlineBookingCount}
+              </dt>
+              <dd className="text-xs text-[#55635A] mt-0.5">
+                Går att boka online
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      {/* 5. "Var har du ont?" (knappar dolda tills besvärstaggar finns i Supabase; visar vägledningslänken) */}
+      <section className="max-w-7xl mx-auto px-4 md:px-6 pb-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-ink/10 pt-5">
+          <h2 className="font-serif text-2xl text-ink">Var har du ont?</h2>
+          <Link
+            to="/magasin/$slug"
+            params={{ slug: "naprapat-kiropraktor-eller-fysioterapeut" }}
+            className="text-sm font-medium text-ink underline underline-offset-4 hover:opacity-80"
+          >
+            Osäker på yrke? Jämför naprapat, kiropraktor och fysio →
+          </Link>
+        </div>
+      </section>
+
+      {/* 6. Filterrad (Desktop sticky + Mobile sticky) */}
+      <section
+        id="kliniker"
+        aria-label="Filtrera och sortera kliniker"
+        className="sticky top-0 z-30 bg-paper/95 backdrop-blur border-y border-ink/12"
+      >
+        {/* Desktop filter bar */}
+        <div className="hidden lg:block max-w-7xl mx-auto px-6 py-4">
+          <div className="grid grid-cols-[1fr_220px_200px] gap-3 items-end">
             <label className="block">
-              <span className="block text-[10px] font-bold uppercase tracking-widest text-ink-soft mb-1.5">
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-[#55635A] mb-1">
                 Sök klinik eller adress
               </span>
               <input
+                ref={desktopSearchRef}
                 type="search"
                 inputMode="search"
-                placeholder={`T.ex. ${neighborhoods[0] || 'Centrum'}, Götgatan, Klinikens namn…`}
+                placeholder={`T.ex. ${neighborhoods[0] || city.name}, gatuadress, kliniknamn…`}
                 value={q}
                 onChange={(e) => updateSearch({ q: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && matchedCityName && matchedCityName.slug !== city.slug) {
-                    e.preventDefault();
-                    navigate({
-                      to: "/$service/$city",
-                      params: { service, city: matchedCityName.slug },
-                      search: { q: "", omrade: "", sort: "rating" as const }
-                    });
-                  }
-                }}
-                className="w-full bg-paper border border-ink/20 px-4 py-2.5 text-sm text-ink placeholder:text-ink-soft/60 focus:outline-none focus:border-orange"
+                className="w-full h-11 bg-white border border-ink/20 px-3.5 text-sm text-ink placeholder:text-[#55635A]/60 focus:outline-none focus:border-ink"
               />
             </label>
+
             <label className="block">
-              <span className="block text-[10px] font-bold uppercase tracking-widest text-ink-soft mb-1.5">
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-[#55635A] mb-1">
                 Stadsdel
               </span>
               <select
                 value={omrade}
                 onChange={(e) => updateSearch({ omrade: e.target.value })}
-                className="w-full md:w-56 bg-paper border border-ink/20 px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-orange"
+                className="w-full h-11 bg-white border border-ink/20 px-3 text-sm text-ink focus:outline-none focus:border-ink"
               >
                 <option value="">Alla stadsdelar</option>
                 {neighborhoods.map((n) => (
@@ -440,14 +757,15 @@ function CityPage() {
                 ))}
               </select>
             </label>
+
             <label className="block">
-              <span className="block text-[10px] font-bold uppercase tracking-widest text-ink-soft mb-1.5">
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-[#55635A] mb-1">
                 Sortera
               </span>
               <select
                 value={sort}
-                onChange={(e) => updateSearch({ sort: e.target.value as (typeof sortOptions)[number] })}
-                className="w-full md:w-44 bg-paper border border-ink/20 px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-orange"
+                onChange={(e) => handleSortChange(e.target.value as SortOption)}
+                className="w-full h-11 bg-white border border-ink/20 px-3 text-sm text-ink focus:outline-none focus:border-ink"
               >
                 {sortOptions.map((s) => (
                   <option key={s} value={s}>
@@ -457,221 +775,390 @@ function CityPage() {
               </select>
             </label>
           </div>
-          <div className="mt-4 flex items-center justify-between gap-4 text-xs text-ink-soft flex-wrap">
-            <span>
-              Visar <span className="text-ink font-medium">{filtered.length}</span> av{" "}
-              {clinics.length} kliniker
-              {omrade && <> · <span className="text-ink">{omrade}</span></>}
-              {sort === "distance" && userPos && <> · sorterat efter avstånd</>}
-            </span>
-            <div className="flex items-center gap-4">
-              <button
-                type="button"
-                onClick={requestLocation}
-                disabled={geoStatus === "loading"}
-                className="uppercase tracking-widest font-bold text-ink hover:text-orange disabled:opacity-50"
-              >
-                {geoStatus === "loading"
-                  ? "Hämtar plats…"
-                  : userPos
-                  ? "Uppdatera min plats"
-                  : "Använd min plats"}
-              </button>
-              {userPos && (
+
+          <div className="mt-3 flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              {filterCapabilities.hasEveningWeekend && (
                 <button
                   type="button"
-                  onClick={clearLocation}
-                  className="uppercase tracking-widest font-bold text-ink-soft hover:text-orange"
+                  aria-pressed={kvall}
+                  onClick={() => updateSearch({ kvall: !kvall })}
+                  className={`px-3 py-1.5 text-xs font-medium border transition-colors ${
+                    kvall
+                      ? "bg-ink text-paper border-ink"
+                      : "bg-paper text-ink border-ink/20 hover:border-ink"
+                  }`}
                 >
-                  Rensa plats
+                  Öppet kväll & helg
                 </button>
               )}
-              {(q || omrade || sort !== "rating") && (
+
+              {filterCapabilities.hasBooking && (
+                <button
+                  type="button"
+                  aria-pressed={boka}
+                  onClick={() => updateSearch({ boka: !boka })}
+                  className={`px-3 py-1.5 text-xs font-medium border transition-colors ${
+                    boka
+                      ? "bg-ink text-paper border-ink"
+                      : "bg-paper text-ink border-ink/20 hover:border-ink"
+                  }`}
+                >
+                  Boka online
+                </button>
+              )}
+
+              {filterCapabilities.hasEnglish && (
+                <button
+                  type="button"
+                  aria-pressed={engelska}
+                  onClick={() => updateSearch({ engelska: !engelska })}
+                  className={`px-3 py-1.5 text-xs font-medium border transition-colors ${
+                    engelska
+                      ? "bg-ink text-paper border-ink"
+                      : "bg-paper text-ink border-ink/20 hover:border-ink"
+                  }`}
+                >
+                  Behandlar på engelska
+                </button>
+              )}
+
+              {filterCapabilities.hasSports && (
+                <button
+                  type="button"
+                  aria-pressed={idrott}
+                  onClick={() => updateSearch({ idrott: !idrott })}
+                  className={`px-3 py-1.5 text-xs font-medium border transition-colors ${
+                    idrott
+                      ? "bg-ink text-paper border-ink"
+                      : "bg-paper text-ink border-ink/20 hover:border-ink"
+                  }`}
+                >
+                  Idrottsskador
+                </button>
+              )}
+
+              {filterCapabilities.hasPriceLevel && (
+                <select
+                  aria-label="Filtrera på prisnivå"
+                  value={pris ?? ""}
+                  onChange={(e) =>
+                    updateSearch({
+                      pris: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                  className={`px-3 py-1.5 text-xs font-medium border transition-colors ${
+                    pris
+                      ? "bg-ink text-paper border-ink"
+                      : "bg-paper text-ink border-ink/20 hover:border-ink"
+                  }`}
+                >
+                  <option value="">Prisnivå</option>
+                  <option value="1">Prisnivå: Låg (kr)</option>
+                  <option value="2">Prisnivå: Medel (kr kr)</option>
+                  <option value="3">Prisnivå: Hög (kr kr kr)</option>
+                </select>
+              )}
+
+              {activeFilters.length > 0 && (
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="uppercase tracking-widest font-bold text-orange hover:underline"
+                  className="px-2 py-1.5 text-xs font-medium underline text-[#55635A] hover:text-ink"
                 >
                   Rensa filter
                 </button>
               )}
             </div>
+
+            <div className="text-xs text-[#55635A] shrink-0">
+              {geoStatus === "loading" ? "Hämtar plats…" : rangeText}
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile filter bar */}
+        <div className="lg:hidden px-4 py-3">
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileSheet("filter")}
+              className={`min-h-[44px] border px-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+                activeFilters.length > 0
+                  ? "bg-ink text-paper border-ink"
+                  : "bg-white text-ink border-ink/20"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                Filter{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileSheet("sort")}
+              className="min-h-[44px] border border-ink/20 bg-white text-ink px-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Sortera</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMobileView((v) => (v === "list" ? "map" : "list"))
+              }
+              className={`min-h-[44px] border px-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+                mobileView === "map"
+                  ? "bg-ink text-paper border-ink"
+                  : "bg-white text-ink border-ink/20"
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{mobileView === "map" ? "Lista" : "Karta"}</span>
+            </button>
           </div>
         </div>
       </section>
 
-      {/* Clinic list */}
-      <section className="max-w-7xl mx-auto px-6 pt-8 pb-16">
+      {/* Mobile summary & active filter pills */}
+      <div className="lg:hidden max-w-7xl mx-auto px-4 pt-3 flex flex-wrap items-center gap-2 text-xs text-[#55635A]">
+        <span>{rangeText}</span>
+        {activeFilters.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={f.onRemove}
+            className="inline-flex items-center gap-1 bg-sage text-ink px-2.5 py-1 text-xs font-medium"
+          >
+            <span>{f.label}</span>
+            <X className="w-3 h-3" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+
+      {/* 7. Lista + karta */}
+      <main className="max-w-7xl mx-auto px-4 md:px-6 pt-5 pb-14">
         {filtered.length === 0 ? (
-          <div className="border border-ink/15 bg-sage/40 px-8 py-16 text-center">
-            <h2 className="font-serif text-3xl mb-3">Inga kliniker matchar</h2>
-            <p className="text-ink-soft max-w-md mx-auto">
-              Prova en annan stadsdel eller sökterm.
+          <div className="border border-ink/12 bg-sage/40 px-6 py-14 text-center">
+            <h2 className="font-serif text-3xl mb-2">Inga kliniker matchar</h2>
+            <p className="text-sm text-[#55635A] max-w-md mx-auto">
+              Prova att rensa något filter eller sök på en annan stadsdel.
             </p>
-            {matchedCityName && matchedCityName.slug !== city.slug ? (
-              <div className="mt-8 p-6 bg-paper border border-orange/20 max-w-md mx-auto shadow-sm">
-                <p className="text-sm text-ink mb-4 font-medium">
-                  Vill du söka efter {label.plural.toLowerCase()} i {matchedCityName.name}?
-                </p>
-                <Link
-                  to="/$service/$city"
-                  params={{ service, city: matchedCityName.slug }}
-                  search={{ q: "", omrade: "", sort: "rating" as const }}
-                  className="inline-block bg-orange hover:bg-ink text-paper px-6 py-2.5 text-xs font-bold uppercase tracking-widest transition-colors"
-                >
-                  Visa kliniker i {matchedCityName.name}
-                </Link>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="mt-6 inline-block border border-ink px-5 py-2.5 text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors"
-              >
-                Rensa filter
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-6 min-h-[44px] inline-flex items-center justify-center border border-ink px-5 py-2.5 text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors"
+            >
+              Rensa filter
+            </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-px bg-ink/10 border border-ink/10">
-            {filtered.map(({ clinic, distance }: { clinic: DatabaseClinic; distance: number | null }) => (
-              <article
-                key={clinic.slug}
-                className="relative bg-paper p-8 flex flex-col group hover:bg-sage/30 transition-colors"
-              >
-                <Link
-                  to="/$service/$city/$clinic"
-                  params={{ service, city: city.slug, clinic: clinic.slug }}
-                  aria-label={`Läs mer om ${clinic.name}`}
-                  preload="intent"
-                  className="absolute inset-0 z-20"
-                />
-                <div className="flex items-start justify-between gap-4 mb-3 relative z-10 pointer-events-none">
-                  <div>
-                    <div className="flex items-center gap-2 mb-2 flex-wrap">
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-ink-soft">
-                        {clinic.neighborhood}
-                      </span>
-                      {clinic.featured && (
-                        <span className="bg-orange text-paper text-[10px] font-bold uppercase tracking-widest px-2 py-0.5">
-                          Redaktionens val
-                        </span>
-                      )}
-                      {distance != null && (
-                        <span className="border border-ink/30 text-ink text-[10px] font-bold uppercase tracking-widest px-2 py-0.5">
-                          {distance < 10 ? distance.toFixed(1) : Math.round(distance)} km bort
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="font-serif text-2xl md:text-3xl leading-tight group-hover:text-orange transition-colors">
-                      {clinic.name}
-                    </h2>
-                  </div>
-                  <div className="text-right shrink-0">
-                    {clinic.rating !== null && clinic.reviewCount != null && clinic.reviewCount > 0 ? (
-                      (clinic.reviewCount ?? 0) >= 10 ? (
-                        <>
-                          <div className="font-serif text-2xl">★ {clinic.rating.toFixed(1)}</div>
-                          <div className="text-[10px] uppercase tracking-widest text-ink-soft">
-                            {clinic.reviewCount} omdömen {clinic.ratingSource ? `via ${clinic.ratingSource}` : ""}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="font-serif text-2xl text-ink-soft">★ {clinic.rating.toFixed(1)}</div>
-                          <div className="text-[10px] uppercase tracking-widest text-ink-soft">
-                            få omdömen
-                          </div>
-                        </>
-                      )
-                    ) : (
-                      <div className="text-[10px] uppercase tracking-widest text-ink-soft italic mt-2">
-                        Inga omdömen
-                      </div>
-                    )}
-                  </div>
-                </div>
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px] gap-6 items-start">
+            {/* Left column: Clinic cards (hidden on mobile when map view is active) */}
+            <div className={mobileView === "map" ? "hidden lg:block" : "block"}>
+              <div className="space-y-4">
+                {visibleItems.map(({ clinic, distance }, idx) => (
+                  <ClinicCard
+                    key={clinic.slug}
+                    clinic={clinic}
+                    service={service}
+                    citySlug={city.slug}
+                    cityName={city.name}
+                    distance={distance}
+                    index={idx + 1}
+                    isHighlighted={hoveredSlug === clinic.slug}
+                    onMouseEnter={() => setHoveredSlug(clinic.slug)}
+                    onMouseLeave={() => setHoveredSlug(null)}
+                  />
+                ))}
+              </div>
 
-                <p className="text-ink-soft leading-relaxed mb-6 relative z-10 pointer-events-none">{clinic.description}</p>
-
-                <div className="mt-auto flex flex-wrap items-center gap-x-6 gap-y-3 text-sm border-t border-ink/10 pt-5 relative z-10 pointer-events-none">
-                  <div className="text-ink-soft">
-                    <div>{clinic.street}</div>
-                    <div>{clinic.postal}</div>
-                  </div>
-                  <div className="text-ink-soft">
-                    <span className="uppercase tracking-widest text-[10px] block mb-0.5">
-                      Prisnivå
-                    </span>
-                    {(() => {
-                      const level = clinic.price_level ?? 2;
-                      const info = getPriceLevelInfo(level);
-                      return (
-                        <span
-                          className="font-medium text-ink"
-                          title={info.range}
-                        >
-                          {info.dots} {priceLabel(level as 1|2|3)}
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  <div className="ml-auto flex items-center gap-3 pointer-events-auto relative z-30">
-                    {clinic.phone ? (
-                      <a
-                        href={`tel:${clinic.phone.replace(/\s/g, "")}`}
-                        className="text-sm underline hover:text-orange"
-                      >
-                        {clinic.phone}
-                      </a>
-                    ) : null}
-                    {clinic.booking_url ? (
-                      <a
-                        href={clinic.booking_url}
-                        target="_blank"
-                        rel="noopener noreferrer nofollow"
-                        className="bg-ink text-paper px-5 py-2.5 text-xs font-bold uppercase tracking-widest hover:bg-orange transition-colors"
-                      >
-                        Boka tid
-                      </a>
-                    ) : clinic.phone ? (
-                      <a
-                        href={`tel:${clinic.phone.replace(/\s/g, "")}`}
-                        className="border border-ink px-5 py-2.5 text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors"
-                      >
-                        Ring kliniken
-                      </a>
-                    ) : null}
-                  </div>
+              {remainingCount > 0 && (
+                <div className="mt-8 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                    className="min-h-[44px] border border-ink bg-paper text-ink px-8 py-3 text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors"
+                  >
+                    Visa {Math.min(PAGE_SIZE, remainingCount)} kliniker till
+                  </button>
                 </div>
-              </article>
-            ))}
+              )}
+            </div>
+
+            {/* Right column: Sticky map on desktop; full view on mobile when toggled */}
+            <aside
+              className={
+                mobileView === "map"
+                  ? "block lg:sticky lg:top-36"
+                  : "hidden lg:block lg:sticky lg:top-36"
+              }
+            >
+              <ClinicMap
+                clinics={visibleItems.map((i) => i.clinic)}
+                service={service}
+                citySlug={city.slug}
+                hoveredSlug={hoveredSlug}
+                onMarkerHover={setHoveredSlug}
+                eager={mobileView === "map"}
+                className="h-[65vh] lg:h-[calc(100vh-11rem)] min-h-[420px]"
+              />
+            </aside>
           </div>
         )}
+      </main>
+
+      {/* 8. Under listan, tre spalter */}
+      <section className="border-t border-ink/12 bg-paper">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 py-14 grid grid-cols-1 md:grid-cols-3 gap-8">
+          {/* Spalt 1: Närliggande städer */}
+          <div>
+            <h2 className="font-serif text-2xl text-ink mb-4">
+              {label.singular} i närheten
+            </h2>
+            {nearbyCities.length > 0 ? (
+              <ul className="space-y-2 text-sm">
+                {nearbyCities.map((nc) => (
+                  <li key={nc.slug}>
+                    <Link
+                      to="/$service/$city"
+                      params={{ service, city: nc.slug }}
+                      className="text-ink underline underline-offset-4 hover:opacity-75"
+                    >
+                      {label.plural} i {nc.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-[#55635A]">
+                Vi utökar katalogen med fler orter löpande.
+              </p>
+            )}
+          </div>
+
+          {/* Spalt 2: Andra yrken i samma stad */}
+          <div>
+            <h2 className="font-serif text-2xl text-ink mb-4">
+              Andra yrken i {city.name}
+            </h2>
+            {otherServices.length > 0 ? (
+              <ul className="space-y-2 text-sm">
+                {otherServices.map((s) => (
+                  <li key={s}>
+                    <Link
+                      to="/$service/$city"
+                      params={{ service: s, city: city.slug }}
+                      className="text-ink underline underline-offset-4 hover:opacity-75"
+                    >
+                      {serviceLabels[s].plural} i {city.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-[#55635A]">
+                Fler yrkesgrupper i {city.name} läggs till löpande.
+              </p>
+            )}
+          </div>
+
+          {/* Spalt 3: Så granskar vi */}
+          <div className="bg-sage p-6 border border-ink/10">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-ink mb-2">
+              SÅ GRANSKAR VI
+            </div>
+            <p className="text-sm text-ink/90 leading-relaxed mb-4">
+              Nakima är en oberoende guide. Vi kontrollerar legitimation,
+              kontaktuppgifter och visar alltid antalet omdömen – under 10
+              omdömen visar vi ingen stor betygssiffra.
+            </p>
+            <Link
+              to="/sa-granskar-vi"
+              className="text-xs font-bold uppercase tracking-widest text-ink underline underline-offset-4 hover:opacity-75"
+            >
+              Läs hela metoden →
+            </Link>
+          </div>
+        </div>
       </section>
 
-      {/* Editorial FAQ */}
-      <section className="border-t border-ink/10 bg-sage/30">
-        <div className="max-w-4xl mx-auto px-6 py-20">
-          <span className="inline-block bg-paper text-ink px-3 py-1 text-[10px] font-bold uppercase tracking-widest mb-6 border border-ink/10">
-            Guide
+      {/* 9. FAQ (hopfällbara <details>) */}
+      <section className="border-t border-ink/12 bg-sage/30">
+        <div className="max-w-4xl mx-auto px-4 md:px-6 py-16">
+          <span className="inline-block bg-paper text-ink px-3 py-1 text-[10px] font-bold uppercase tracking-widest mb-4 border border-ink/12">
+            Vanliga frågor
           </span>
-          <h2 className="font-serif text-4xl md:text-5xl mb-10 leading-tight">
+          <h2 className="font-serif text-3xl md:text-4xl mb-8 leading-tight text-ink">
             Att välja {label.singular.toLowerCase()} i {city.name}
           </h2>
-          <div className="space-y-8 text-ink-soft leading-relaxed">
-            {faqs.map((f) => (
-              <div key={f.q}>
-                <h3 className="font-serif text-2xl text-ink mb-2">{f.q}</h3>
-                <p>{f.a}</p>
-              </div>
+          <div className="divide-y divide-ink/12 border-y border-ink/12">
+            {faqs.map((f, idx) => (
+              <details key={f.q} open={idx === 0} className="group py-4">
+                <summary className="cursor-pointer list-none flex items-center justify-between gap-4 font-serif text-xl text-ink min-h-[44px]">
+                  <span>{f.q}</span>
+                  <span
+                    aria-hidden="true"
+                    className="text-lg font-sans text-[#55635A] group-open:rotate-45 transition-transform shrink-0"
+                  >
+                    +
+                  </span>
+                </summary>
+                <div className="pt-2 pb-2 text-sm md:text-base text-[#55635A] leading-relaxed">
+                  <p>
+                    {f.a}
+                    {f.hasComparisonLink && (
+                      <>
+                        {" "}
+                        <Link
+                          to="/magasin/$slug"
+                          params={{
+                            slug: "naprapat-kiropraktor-eller-fysioterapeut",
+                          }}
+                          className="underline text-ink hover:opacity-80"
+                        >
+                          Läs hela jämförelsen
+                        </Link>
+                      </>
+                    )}
+                  </p>
+                </div>
+              </details>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* 10. Kompakt A–Ö-lista med alla kliniker (SEO-krav) */}
+      <section className="border-t border-ink/12 bg-paper">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 py-12">
+          <h2 className="font-serif text-xl text-ink mb-4">
+            Alla {clinics.length}{" "}
+            {clinics.length === 1
+              ? label.singular.toLowerCase()
+              : label.plural.toLowerCase()}{" "}
+            i {city.name} A–Ö
+          </h2>
+          <ul className="columns-2 sm:columns-3 lg:columns-4 gap-x-6 space-y-1.5 text-xs text-[#55635A]">
+            {alphabeticalClinics.map((c) => (
+              <li key={c.slug} className="break-inside-avoid">
+                <Link
+                  to="/$service/$city/$clinic"
+                  params={{ service, city: city.slug, clinic: c.slug }}
+                  className="hover:text-ink hover:underline"
+                >
+                  {c.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
       {/* Footer */}
-      <footer className="bg-ink text-paper/80 px-6 py-16 mt-0">
+      <footer className="bg-ink text-paper/80 px-4 md:px-6 py-14">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between gap-10">
           <div>
             <div className="font-serif text-3xl text-paper mb-2">
@@ -681,7 +1168,7 @@ function CityPage() {
               Sveriges redaktionella guide till manuell medicin.
             </p>
           </div>
-          <div className="flex gap-16 text-sm">
+          <div className="flex gap-14 text-sm">
             <div>
               <div className="text-xs uppercase tracking-widest text-paper mb-3">
                 Städer
@@ -694,7 +1181,11 @@ function CityPage() {
                       params={{ service, city: cSlug }}
                       className="hover:text-paper capitalize"
                     >
-                      {cSlug === "goteborg" ? "Göteborg" : cSlug === "malmo" ? "Malmö" : cSlug}
+                      {cSlug === "goteborg"
+                        ? "Göteborg"
+                        : cSlug === "malmo"
+                          ? "Malmö"
+                          : cSlug}
                     </Link>
                   </li>
                 ))}
@@ -706,12 +1197,21 @@ function CityPage() {
               </div>
               <ul className="space-y-2">
                 <li>
+                  <Link to="/sa-granskar-vi" className="hover:text-paper">
+                    Så granskar vi
+                  </Link>
+                </li>
+                <li>
                   <Link to="/kontakt" className="hover:text-paper">
                     Kontakta oss
                   </Link>
                 </li>
                 <li>
-                  <Link to="/kontakt" search={{ amne: "klinik" }} className="hover:text-paper">
+                  <Link
+                    to="/kontakt"
+                    search={{ amne: "klinik" }}
+                    className="hover:text-paper"
+                  >
                     För kliniker
                   </Link>
                 </li>
@@ -729,11 +1229,245 @@ function CityPage() {
             </div>
           </div>
         </div>
-        <div className="max-w-7xl mx-auto mt-12 pt-6 border-t border-paper/10 text-xs text-paper/50 flex justify-between items-center">
+        <div className="max-w-7xl mx-auto mt-10 pt-6 border-t border-paper/10 text-xs text-paper/60 flex justify-between items-center flex-wrap gap-4">
           <div>© {new Date().getFullYear()} Nakima – del av Billingskog.</div>
-          <a href="mailto:info@nakima.se" className="hover:text-paper transition-colors">info@nakima.se</a>
+          <a
+            href="mailto:info@nakima.se"
+            className="hover:text-paper transition-colors"
+          >
+            info@nakima.se
+          </a>
         </div>
       </footer>
+
+      {/* Mobile sticky bottom button: "Visa på karta" */}
+      {filtered.length > 0 && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-paper border-t border-ink/12 p-3">
+          <button
+            type="button"
+            onClick={() =>
+              setMobileView((v) => (v === "list" ? "map" : "list"))
+            }
+            className="w-full min-h-[44px] bg-ink text-paper text-xs font-bold uppercase tracking-widest inline-flex items-center justify-center gap-2"
+          >
+            <MapPin className="w-4 h-4" aria-hidden="true" />
+            <span>
+              {mobileView === "map" ? "Visa lista" : "Visa på karta"}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile bottom sheet: Filter */}
+      {mobileSheet === "filter" && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filtrera kliniker"
+        >
+          <div
+            className="fixed inset-0 bg-ink/40"
+            onClick={() => setMobileSheet(null)}
+            aria-hidden="true"
+          />
+          <div className="relative bg-paper border-t border-ink/12 p-5 max-h-[85vh] overflow-y-auto space-y-5">
+            <div className="flex items-center justify-between border-b border-ink/12 pb-3">
+              <h2 className="font-serif text-2xl text-ink">Filter</h2>
+              <button
+                type="button"
+                onClick={() => setMobileSheet(null)}
+                aria-label="Stäng filter"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-ink"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <label className="block">
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-[#55635A] mb-1.5">
+                Sök klinik eller adress
+              </span>
+              <input
+                type="search"
+                inputMode="search"
+                placeholder={`T.ex. ${neighborhoods[0] || city.name}, kliniknamn…`}
+                value={q}
+                onChange={(e) => updateSearch({ q: e.target.value })}
+                className="w-full min-h-[44px] bg-white border border-ink/20 px-3.5 text-sm text-ink"
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-[#55635A] mb-1.5">
+                Stadsdel
+              </span>
+              <select
+                value={omrade}
+                onChange={(e) => updateSearch({ omrade: e.target.value })}
+                className="w-full min-h-[44px] bg-white border border-ink/20 px-3 text-sm text-ink"
+              >
+                <option value="">Alla stadsdelar</option>
+                {neighborhoods.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="space-y-2">
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-[#55635A]">
+                Alternativ
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {filterCapabilities.hasEveningWeekend && (
+                  <button
+                    type="button"
+                    aria-pressed={kvall}
+                    onClick={() => updateSearch({ kvall: !kvall })}
+                    className={`min-h-[44px] px-3.5 text-xs font-medium border ${
+                      kvall
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-white text-ink border-ink/20"
+                    }`}
+                  >
+                    Öppet kväll & helg
+                  </button>
+                )}
+                {filterCapabilities.hasBooking && (
+                  <button
+                    type="button"
+                    aria-pressed={boka}
+                    onClick={() => updateSearch({ boka: !boka })}
+                    className={`min-h-[44px] px-3.5 text-xs font-medium border ${
+                      boka
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-white text-ink border-ink/20"
+                    }`}
+                  >
+                    Boka online
+                  </button>
+                )}
+                {filterCapabilities.hasEnglish && (
+                  <button
+                    type="button"
+                    aria-pressed={engelska}
+                    onClick={() => updateSearch({ engelska: !engelska })}
+                    className={`min-h-[44px] px-3.5 text-xs font-medium border ${
+                      engelska
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-white text-ink border-ink/20"
+                    }`}
+                  >
+                    Behandlar på engelska
+                  </button>
+                )}
+                {filterCapabilities.hasSports && (
+                  <button
+                    type="button"
+                    aria-pressed={idrott}
+                    onClick={() => updateSearch({ idrott: !idrott })}
+                    className={`min-h-[44px] px-3.5 text-xs font-medium border ${
+                      idrott
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-white text-ink border-ink/20"
+                    }`}
+                  >
+                    Idrottsskador
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filterCapabilities.hasPriceLevel && (
+              <label className="block">
+                <span className="block text-[10px] font-bold uppercase tracking-widest text-[#55635A] mb-1.5">
+                  Prisnivå
+                </span>
+                <select
+                  value={pris ?? ""}
+                  onChange={(e) =>
+                    updateSearch({
+                      pris: e.target.value ? Number(e.target.value) : undefined,
+                    })
+                  }
+                  className="w-full min-h-[44px] bg-white border border-ink/20 px-3 text-sm text-ink"
+                >
+                  <option value="">Alla prisnivåer</option>
+                  <option value="1">Låg (kr)</option>
+                  <option value="2">Medel (kr kr)</option>
+                  <option value="3">Hög (kr kr kr)</option>
+                </select>
+              </label>
+            )}
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="flex-1 min-h-[44px] border border-ink text-ink text-xs font-bold uppercase tracking-widest"
+              >
+                Rensa
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileSheet(null)}
+                className="flex-[2] min-h-[44px] bg-ink text-paper text-xs font-bold uppercase tracking-widest"
+              >
+                Visa {formatClinicCount(filtered.length)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile bottom sheet: Sort */}
+      {mobileSheet === "sort" && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sortera kliniker"
+        >
+          <div
+            className="fixed inset-0 bg-ink/40"
+            onClick={() => setMobileSheet(null)}
+            aria-hidden="true"
+          />
+          <div className="relative bg-paper border-t border-ink/12 p-5 space-y-2">
+            <div className="flex items-center justify-between border-b border-ink/12 pb-3 mb-2">
+              <h2 className="font-serif text-2xl text-ink">Sortera</h2>
+              <button
+                type="button"
+                onClick={() => setMobileSheet(null)}
+                aria-label="Stäng sortering"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-ink"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            {sortOptions.map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => {
+                  handleSortChange(option);
+                  setMobileSheet(null);
+                }}
+                className={`w-full min-h-[44px] px-4 text-left text-sm font-medium border flex items-center justify-between ${
+                  sort === option
+                    ? "bg-ink text-paper border-ink"
+                    : "bg-white text-ink border-ink/15"
+                }`}
+              >
+                <span>{sortLabels[option]}</span>
+                {sort === option && <span aria-hidden="true">✓</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

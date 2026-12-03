@@ -69,4 +69,11 @@ export interface DatabaseClinic {
   image_alt: string | null;
   source_urls: string[];
   last_verified_at: string | null;
+  updated_at?: string | null;
+  created_at?: string | null;
+  // Optional fields for Läge D (Fysioterapeut med regionavtal) and clinic-verified badge:
+  has_regionavtal?: boolean | null;
+  has_egenremiss?: boolean | null;
+  has_frikort?: boolean | null;
+  clinic_verified_at?: string | null;
 }

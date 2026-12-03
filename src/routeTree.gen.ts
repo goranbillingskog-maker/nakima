@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AnsvarsfriskrivningRouteImport } from './routes/ansvarsfriskrivning'
 import { Route as IntegritetspolicyRouteImport } from './routes/integritetspolicy'
 import { Route as KontaktRouteImport } from './routes/kontakt'
+import { Route as SaGranskarViRouteImport } from './routes/sa-granskar-vi'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ServiceCityRouteImport } from './routes/$service.$city'
 import { Route as MagasinIndexRouteImport } from './routes/magasin.index'
@@ -39,6 +40,11 @@ const IntegritetspolicyRoute = IntegritetspolicyRouteImport.update({
 const KontaktRoute = KontaktRouteImport.update({
   id: '/kontakt',
   path: '/kontakt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SaGranskarViRoute = SaGranskarViRouteImport.update({
+  id: '/sa-granskar-vi',
+  path: '/sa-granskar-vi',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/ansvarsfriskrivning': typeof AnsvarsfriskrivningRoute
   '/integritetspolicy': typeof IntegritetspolicyRoute
   '/kontakt': typeof KontaktRoute
+  '/sa-granskar-vi': typeof SaGranskarViRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$service/$city': typeof ServiceCityRouteWithChildren
   '/magasin/$slug': typeof MagasinSlugRoute
@@ -95,6 +102,7 @@ export interface FileRoutesByTo {
   '/ansvarsfriskrivning': typeof AnsvarsfriskrivningRoute
   '/integritetspolicy': typeof IntegritetspolicyRoute
   '/kontakt': typeof KontaktRoute
+  '/sa-granskar-vi': typeof SaGranskarViRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/magasin/$slug': typeof MagasinSlugRoute
   '/magasin': typeof MagasinIndexRoute
@@ -108,6 +116,7 @@ export interface FileRoutesById {
   '/ansvarsfriskrivning': typeof AnsvarsfriskrivningRoute
   '/integritetspolicy': typeof IntegritetspolicyRoute
   '/kontakt': typeof KontaktRoute
+  '/sa-granskar-vi': typeof SaGranskarViRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$service/$city': typeof ServiceCityRouteWithChildren
   '/magasin/$slug': typeof MagasinSlugRoute
@@ -123,6 +132,7 @@ export interface FileRouteTypes {
     | '/ansvarsfriskrivning'
     | '/integritetspolicy'
     | '/kontakt'
+    | '/sa-granskar-vi'
     | '/sitemap.xml'
     | '/$service/$city'
     | '/magasin/$slug'
@@ -136,6 +146,7 @@ export interface FileRouteTypes {
     | '/ansvarsfriskrivning'
     | '/integritetspolicy'
     | '/kontakt'
+    | '/sa-granskar-vi'
     | '/sitemap.xml'
     | '/magasin/$slug'
     | '/magasin'
@@ -148,6 +159,7 @@ export interface FileRouteTypes {
     | '/ansvarsfriskrivning'
     | '/integritetspolicy'
     | '/kontakt'
+    | '/sa-granskar-vi'
     | '/sitemap.xml'
     | '/$service/$city'
     | '/magasin/$slug'
@@ -162,6 +174,7 @@ export interface RootRouteChildren {
   AnsvarsfriskrivningRoute: typeof AnsvarsfriskrivningRoute
   IntegritetspolicyRoute: typeof IntegritetspolicyRoute
   KontaktRoute: typeof KontaktRoute
+  SaGranskarViRoute: typeof SaGranskarViRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ServiceCityRoute: typeof ServiceCityRouteWithChildren
   MagasinSlugRoute: typeof MagasinSlugRoute
@@ -197,6 +210,13 @@ declare module '@tanstack/react-router' {
       path: '/kontakt'
       fullPath: '/kontakt'
       preLoaderRoute: typeof KontaktRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sa-granskar-vi': {
+      id: '/sa-granskar-vi'
+      path: '/sa-granskar-vi'
+      fullPath: '/sa-granskar-vi'
+      preLoaderRoute: typeof SaGranskarViRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -270,6 +290,7 @@ const rootRouteChildren: RootRouteChildren = {
   AnsvarsfriskrivningRoute: AnsvarsfriskrivningRoute,
   IntegritetspolicyRoute: IntegritetspolicyRoute,
   KontaktRoute: KontaktRoute,
+  SaGranskarViRoute: SaGranskarViRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ServiceCityRoute: ServiceCityRouteWithChildren,
   MagasinSlugRoute: MagasinSlugRoute,
