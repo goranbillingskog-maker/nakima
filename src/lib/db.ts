@@ -77,6 +77,10 @@ const CITY_LIST_COLUMNS = [
   "image_alt",
   "last_verified_at",
   "updated_at",
+  "has_regionavtal",
+  "has_egenremiss",
+  "has_frikort",
+  "clinic_verified_at",
 ].join(",");
 
 export async function fetchClinicsByCity(region: string, service: string): Promise<DatabaseClinic[]> {
