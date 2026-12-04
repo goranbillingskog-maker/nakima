@@ -13,6 +13,18 @@ interface ClinicMapProps {
   className?: string;
 }
 
+function createPinIcon(L: any, num: number, highlighted: boolean) {
+  const size = highlighted ? 32 : 28;
+  return L.divIcon({
+    className: "nakima-map-pin",
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;font-family:Inter,sans-serif;border:2px solid #FBF9F4;background:${
+      highlighted ? "#E46A2E" : "#172A20"
+    };color:#FBF9F4;box-shadow:0 2px 6px rgba(23,42,32,0.28);transition:transform 150ms ease,background-color 150ms ease;">${num}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
 export function ClinicMap({
   clinics,
   service,
@@ -120,23 +132,13 @@ export function ClinicMap({
 
     const bounds: [number, number][] = [];
 
-    const makeIcon = (num: number, highlighted: boolean) =>
-      L.divIcon({
-        className: "nakima-map-pin",
-        html: `<div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;font-family:Inter,sans-serif;border:1px solid #FBF9F4;background:${
-          highlighted ? "#E46A2E" : "#172A20"
-        };color:#FBF9F4;box-shadow:0 1px 4px rgba(0,0,0,0.25);">${num}</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-      });
-
     for (const { clinic, index } of mappable) {
       const lat = clinic.lat!;
       const lng = clinic.lng!;
       bounds.push([lat, lng]);
 
       const marker = L.marker([lat, lng], {
-        icon: makeIcon(index, hoveredSlug === clinic.slug),
+        icon: createPinIcon(L, index, hoveredSlug === clinic.slug),
         zIndexOffset: hoveredSlug === clinic.slug ? 1000 : 0,
       }).addTo(map);
 
@@ -172,16 +174,7 @@ export function ClinicMap({
 
     markersRef.current.forEach(({ marker, index }, slug) => {
       const highlighted = slug === hoveredSlug;
-      marker.setIcon(
-        L.divIcon({
-          className: "nakima-map-pin",
-          html: `<div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;font-family:Inter,sans-serif;border:1px solid #FBF9F4;background:${
-            highlighted ? "#E46A2E" : "#172A20"
-          };color:#FBF9F4;box-shadow:0 1px 4px rgba(0,0,0,0.25);">${index}</div>`,
-          iconSize: [28, 28],
-          iconAnchor: [14, 14],
-        })
-      );
+      marker.setIcon(createPinIcon(L, index, highlighted));
       marker.setZIndexOffset(highlighted ? 1000 : 0);
     });
   }, [hoveredSlug, isLoaded]);
