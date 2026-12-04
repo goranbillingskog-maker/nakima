@@ -1,5 +1,6 @@
 import { supabase, type DatabaseClinic } from "./supabase";
 import { type CitySlug, type ServiceSlug } from "./clinics-data";
+import { sanitizeClinicDescription } from "./clinic-utils";
 
 function normalizeServices(rawServices: any): ServiceSlug[] {
   if (!rawServices) return [];
@@ -30,21 +31,64 @@ function mapClinicFields(clinic: any): DatabaseClinic {
   }
   return {
     ...clinic,
+    description: sanitizeClinicDescription(clinic.description),
     email,
     services,
     reviewCount: clinic.review_count !== undefined && clinic.review_count !== null ? clinic.review_count : (clinic.reviewCount !== undefined && clinic.reviewCount !== null ? clinic.reviewCount : null),
     ratingSource: clinic.rating_source ?? clinic.ratingSource ?? null,
     priceLevel: clinic.price_level ?? clinic.priceLevel ?? null,
     bookingUrl: clinic.booking_url ?? clinic.bookingUrl ?? null,
+    updated_at: clinic.updated_at ?? null,
+    has_regionavtal: clinic.has_regionavtal ?? clinic.regionavtal ?? null,
+    has_egenremiss: clinic.has_egenremiss ?? clinic.egenremiss ?? null,
+    has_frikort: clinic.has_frikort ?? clinic.frikort ?? null,
+    clinic_verified_at: clinic.clinic_verified_at ?? null,
   };
 }
+
+const CITY_LIST_COLUMNS = [
+  "slug",
+  "name",
+  "region",
+  "city",
+  "neighborhood",
+  "street",
+  "postal",
+  "lat",
+  "lng",
+  "phone",
+  "booking_url",
+  "rating",
+  "review_count",
+  "price_level",
+  "price_first_visit_sek",
+  "featured",
+  "specialties",
+  "opening_hours_summary",
+  "hours_mon",
+  "hours_tue",
+  "hours_wed",
+  "hours_thu",
+  "hours_fri",
+  "hours_sat",
+  "hours_sun",
+  "languages",
+  "image_url",
+  "image_alt",
+  "last_verified_at",
+  "updated_at",
+  "has_regionavtal",
+  "has_egenremiss",
+  "has_frikort",
+  "clinic_verified_at",
+].join(",");
 
 export async function fetchClinicsByCity(region: string, service: string): Promise<DatabaseClinic[]> {
   if (!supabase) {
     console.warn("Supabase client not initialized. Database queries skipped.");
     return [];
   }
-  let query = supabase.from("clinics").select("*").eq("region", region);
+  let query = supabase.from("clinics").select(CITY_LIST_COLUMNS).eq("region", region);
 
   if (service === "naprapat") {
     query = query.eq("has_naprapat", true);
@@ -184,4 +228,53 @@ export async function fetchAllClinicsForSitemap(): Promise<DatabaseClinic[]> {
   }
 
   return (allRows as DatabaseClinic[]).map(mapClinicFields);
+}
+
+/**
+ * Returns which of the candidate city slugs have at least 1 clinic for the given service.
+ */
+export async function fetchAvailableCitiesForService(
+  service: ServiceSlug,
+  candidateCities: CitySlug[]
+): Promise<CitySlug[]> {
+  if (!supabase || candidateCities.length === 0) return [];
+  const serviceCol =
+    service === "naprapat"
+      ? "has_naprapat"
+      : service === "kiropraktor"
+        ? "has_kiropraktor"
+        : service === "massage"
+          ? "has_massage"
+          : "has_fysioterapeut";
+
+  const { data, error } = await supabase
+    .from("clinics")
+    .select("region")
+    .in("region", candidateCities)
+    .eq(serviceCol, true);
+
+  if (error || !data) return [];
+  const availableSet = new Set<string>(data.map((r: { region: string }) => r.region));
+  return candidateCities.filter((c) => availableSet.has(c));
+}
+
+/**
+ * Returns which services have at least 1 clinic in the given city.
+ */
+export async function fetchAvailableServicesInCity(
+  citySlug: CitySlug
+): Promise<ServiceSlug[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from("clinics")
+    .select("has_naprapat, has_kiropraktor, has_massage, has_fysioterapeut")
+    .eq("region", citySlug);
+
+  if (error || !data) return [];
+  const found: ServiceSlug[] = [];
+  if (data.some((r: any) => r.has_naprapat)) found.push("naprapat");
+  if (data.some((r: any) => r.has_kiropraktor)) found.push("kiropraktor");
+  if (data.some((r: any) => r.has_massage)) found.push("massage");
+  if (data.some((r: any) => r.has_fysioterapeut)) found.push("fysioterapeut");
+  return found;
 }

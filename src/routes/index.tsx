@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import heroClinic from "@/assets/hero-clinic.jpg";
+import { SiteHeader } from "@/components/SiteHeader";
 import { cities as allCities, getCityClinicCount } from "@/lib/clinics-data";
 import { articles } from "@/lib/articles-data";
 
@@ -111,19 +112,7 @@ function Home() {
   return (
     <div className="min-h-screen bg-paper text-ink font-sans">
       {/* Nav */}
-      <nav className="max-w-7xl mx-auto flex items-center justify-between px-6 py-8">
-        <Link to="/" className="font-serif text-2xl font-bold tracking-tight text-ink">
-          Nakima<span className="text-orange">.</span>
-        </Link>
-        <div className="hidden md:flex items-center gap-10 text-sm font-medium uppercase tracking-widest">
-          <Link to="/magasin" className="hover:text-orange transition-colors">Magasin</Link>
-          <a href="#stader" className="hover:text-orange transition-colors">Sök klinik</a>
-          <Link to="/kontakt" search={{ amne: "klinik" }} className="hover:text-orange transition-colors">För kliniker</Link>
-        </div>
-        <Link to="/kontakt" className="px-6 py-2 border border-ink text-ink text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors">
-          Kontakta oss
-        </Link>
-      </nav>
+      <SiteHeader />
 
       {/* Hero */}
       <header className="max-w-7xl mx-auto grid md:grid-cols-12 gap-12 px-6 pt-8 pb-20 items-center">

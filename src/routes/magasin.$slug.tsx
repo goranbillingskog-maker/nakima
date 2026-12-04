@@ -1,4 +1,5 @@
 import { createFileRoute, Link, notFound, redirect } from "@tanstack/react-router";
+import { SiteHeader } from "@/components/SiteHeader";
 import { articles } from "@/lib/articles-data";
 
 const LEGACY_SLUG_REDIRECTS: Record<string, string> = {
@@ -187,19 +188,7 @@ function ArticlePage() {
   return (
     <div className="min-h-screen bg-paper text-ink font-sans">
       {/* Nav */}
-      <nav className="max-w-7xl mx-auto flex items-center justify-between px-6 py-8">
-        <Link to="/" className="font-serif text-2xl font-bold tracking-tight text-ink">
-          Nakima<span className="text-orange">.</span>
-        </Link>
-        <div className="hidden md:flex items-center gap-10 text-sm font-medium uppercase tracking-widest">
-          <Link to="/magasin" className="hover:text-orange transition-colors">Magasin</Link>
-          <a href="/#stader" className="hover:text-orange transition-colors">Sök klinik</a>
-          <Link to="/kontakt" search={{ amne: "klinik" }} className="hover:text-orange transition-colors">För kliniker</Link>
-        </div>
-        <Link to="/kontakt" className="px-6 py-2 border border-ink text-ink text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors">
-          Kontakta oss
-        </Link>
-      </nav>
+      <SiteHeader activeNav="magasin" />
 
       {/* Breadcrumbs */}
       <div className="max-w-7xl mx-auto px-6 py-4 text-xs uppercase tracking-widest text-ink-soft border-b border-border">

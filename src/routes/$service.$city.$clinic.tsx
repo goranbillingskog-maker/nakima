@@ -1,4 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { SiteHeader } from "@/components/SiteHeader";
 import {
   getCity,
   getClinicFaq,
@@ -11,6 +12,10 @@ import {
   type CitySlug,
   type ServiceSlug,
 } from "@/lib/clinics-data";
+import {
+  parsePostalAddress,
+  sanitizeClinicDescription,
+} from "@/lib/clinic-utils";
 import { fetchClinicBySlug, fetchRelatedClinics } from "@/lib/db";
 import { type DatabaseClinic } from "@/lib/supabase";
 
@@ -72,15 +77,18 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
       : "";
     const description = `${clinic.name} är en ${label.singular.toLowerCase()}klinik på ${clinic.street}, ${clinic.neighborhood || city.name} i ${city.name}. ${ratingStr}Erbjuder ${serviceList}. Boka tid, se priser och kontaktuppgifter.`;
 
-    const postalCode = clinic.postal ? clinic.postal.split(" ")[0] : "";
-    const addressLocality = clinic.postal ? clinic.postal.split(" ").slice(1).join(" ") : city.name;
+    const { postalCode, addressLocality } = parsePostalAddress(
+      clinic.postal,
+      clinic.city || city.name
+    );
+    const cleanDescription = sanitizeClinicDescription(clinic.description);
 
     const medicalBusiness: Record<string, unknown> = {
       "@context": "https://schema.org",
       "@type": "MedicalBusiness",
       "@id": canonicalUrl,
       name: clinic.name,
-      description: clinic.description,
+      ...(cleanDescription ? { description: cleanDescription } : {}),
       url: canonicalUrl,
       ...(clinic.phone ? { telephone: clinic.phone } : {}),
       priceRange: "$".repeat(clinic.price_level ?? 2),
@@ -215,8 +223,11 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
 function ClinicPage() {
   const { city, clinic, mappedClinic, related, faq, service } = Route.useLoaderData();
   const tel = clinic.phone ? clinic.phone.replace(/\s/g, "") : "";
-  const postalCode = clinic.postal ? clinic.postal.split(" ")[0] : "";
-  const addressLocality = clinic.postal ? clinic.postal.split(" ").slice(1).join(" ") : city.name;
+  const { postalCode, addressLocality } = parsePostalAddress(
+    clinic.postal,
+    clinic.city || city.name
+  );
+  const cleanDescription = sanitizeClinicDescription(clinic.description);
   
   const priceLevel = clinic.price_level ?? 2;
   const price = getPriceLevelInfo(priceLevel);
@@ -227,36 +238,7 @@ function ClinicPage() {
   return (
     <div className="min-h-screen bg-paper text-ink font-sans">
       {/* Nav */}
-      <nav className="max-w-7xl mx-auto flex items-center justify-between px-6 py-8">
-        <Link to="/" className="font-serif text-2xl font-bold tracking-tight text-ink">
-          Nakima<span className="text-orange">.</span>
-        </Link>
-        <div className="hidden md:flex items-center gap-10 text-sm font-medium uppercase tracking-widest">
-          <Link to="/magasin" className="hover:text-orange transition-colors">
-            Magasin
-          </Link>
-          <Link
-            to="/$service/$city"
-            params={{ service, city: city.slug }}
-            className="hover:text-orange transition-colors"
-          >
-            Sök klinik
-          </Link>
-          <Link
-            to="/kontakt"
-            search={{ amne: "klinik" }}
-            className="hover:text-orange transition-colors"
-          >
-            För kliniker
-          </Link>
-        </div>
-        <Link
-          to="/kontakt"
-          className="border border-ink text-ink px-5 py-2 text-xs font-bold uppercase tracking-widest hover:bg-ink hover:text-paper transition-colors"
-        >
-          Kontakta oss
-        </Link>
-      </nav>
+      <SiteHeader activeService={service} />
 
       {/* Breadcrumbs */}
       <div className="max-w-7xl mx-auto px-6 pt-4 pb-2 text-xs uppercase tracking-widest text-ink-soft">
@@ -295,7 +277,9 @@ function ClinicPage() {
         <h1 className="font-serif text-5xl md:text-7xl leading-[1.05] tracking-tight mb-6 max-w-4xl">
           {clinic.name}
         </h1>
-        <p className="text-lg text-ink-soft max-w-3xl leading-relaxed">{clinic.description}</p>
+        {cleanDescription && (
+          <p className="text-lg text-ink-soft max-w-3xl leading-relaxed">{cleanDescription}</p>
+        )}
 
         <div className="mt-10 grid grid-cols-2 md:grid-cols-4 gap-6 text-sm text-ink-soft border-t border-ink/10 pt-8">
           <div>
@@ -377,7 +361,9 @@ function ClinicPage() {
             <h2 className="font-serif text-3xl md:text-4xl mb-6">
               Om {clinic.name}
             </h2>
-            <p className="text-ink-soft leading-relaxed mb-6">{clinic.description}</p>
+            {cleanDescription && (
+              <p className="text-ink-soft leading-relaxed mb-6">{cleanDescription}</p>
+            )}
             <p className="text-ink-soft leading-relaxed">
               Kliniken ligger i {clinic.neighborhood || city.name}, {city.name}, och tar emot patienter för
               {" "}
