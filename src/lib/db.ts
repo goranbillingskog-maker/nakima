@@ -43,6 +43,7 @@ function mapClinicFields(clinic: any): DatabaseClinic {
     has_egenremiss: clinic.has_egenremiss ?? clinic.egenremiss ?? null,
     has_frikort: clinic.has_frikort ?? clinic.frikort ?? null,
     clinic_verified_at: clinic.clinic_verified_at ?? null,
+    symptoms: Array.isArray(clinic.symptoms) ? clinic.symptoms : [],
   };
 }
 
@@ -81,6 +82,7 @@ const CITY_LIST_COLUMNS = [
   "has_egenremiss",
   "has_frikort",
   "clinic_verified_at",
+  "symptoms",
 ].join(",");
 
 export async function fetchClinicsByCity(region: string, service: string): Promise<DatabaseClinic[]> {

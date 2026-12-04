@@ -325,3 +325,12 @@ export const ALL_SERVICES: ServiceSlug[] = [
   "massage",
   "fysioterapeut",
 ];
+
+export const SYMPTOM_OPTIONS: Array<{ slug: string; label: string }> = [
+  { slug: "nacke-axlar", label: "Nacke & axlar" },
+  { slug: "landrygg", label: "Ländrygg" },
+  { slug: "huvudvark", label: "Huvudvärk" },
+  { slug: "idrottsskada", label: "Idrottsskada" },
+  { slug: "kake", label: "Käke" },
+  { slug: "graviditet", label: "Graviditet" },
+];
