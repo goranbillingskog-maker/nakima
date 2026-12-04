@@ -481,6 +481,10 @@ function CityPage() {
 
   const visibleItems = filtered.slice(0, visibleCount);
   const remainingCount = Math.max(0, filtered.length - visibleItems.length);
+  const hasAnyMapPins = useMemo(
+    () => visibleItems.some(({ clinic }) => hasValidCoordinates(clinic)),
+    [visibleItems]
+  );
 
   // Active filter chips (for mobile badge count & removable pills)
   const activeFilters: Array<{ key: string; label: string; onRemove: () => void }> = [];
@@ -879,7 +883,7 @@ function CityPage() {
 
         {/* Mobile filter bar */}
         <div className="lg:hidden px-4 py-3">
-          <div className="grid grid-cols-3 gap-2">
+          <div className={`grid gap-2 ${hasAnyMapPins ? "grid-cols-3" : "grid-cols-2"}`}>
             <button
               type="button"
               onClick={() => setMobileSheet("filter")}
@@ -904,20 +908,22 @@ function CityPage() {
               <span>Sortera</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                setMobileView((v) => (v === "list" ? "map" : "list"))
-              }
-              className={`min-h-[44px] border px-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
-                mobileView === "map"
-                  ? "bg-ink text-paper border-ink"
-                  : "bg-white text-ink border-ink/20"
-              }`}
-            >
-              <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{mobileView === "map" ? "Lista" : "Karta"}</span>
-            </button>
+            {hasAnyMapPins && (
+              <button
+                type="button"
+                onClick={() =>
+                  setMobileView((v) => (v === "list" ? "map" : "list"))
+                }
+                className={`min-h-[44px] border px-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+                  mobileView === "map"
+                    ? "bg-ink text-paper border-ink"
+                    : "bg-white text-ink border-ink/20"
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{mobileView === "map" ? "Lista" : "Karta"}</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -955,9 +961,21 @@ function CityPage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px] gap-6 items-start">
+          <div
+            className={
+              hasAnyMapPins
+                ? "grid grid-cols-1 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px] gap-6 items-start"
+                : "max-w-4xl"
+            }
+          >
             {/* Left column: Clinic cards (hidden on mobile when map view is active) */}
-            <div className={mobileView === "map" ? "hidden lg:block" : "block"}>
+            <div
+              className={
+                hasAnyMapPins && mobileView === "map"
+                  ? "hidden lg:block"
+                  : "block"
+              }
+            >
               <div className="space-y-4">
                 {visibleItems.map(({ clinic, distance }, idx) => (
                   <ClinicCard
@@ -967,7 +985,7 @@ function CityPage() {
                     citySlug={city.slug}
                     cityName={city.name}
                     distance={distance}
-                    index={idx + 1}
+                    index={hasAnyMapPins ? idx + 1 : undefined}
                     isHighlighted={hoveredSlug === clinic.slug}
                     onMouseEnter={() => setHoveredSlug(clinic.slug)}
                     onMouseLeave={() => setHoveredSlug(null)}
@@ -988,24 +1006,26 @@ function CityPage() {
               )}
             </div>
 
-            {/* Right column: Sticky map on desktop; full view on mobile when toggled */}
-            <aside
-              className={
-                mobileView === "map"
-                  ? "block lg:sticky lg:top-36"
-                  : "hidden lg:block lg:sticky lg:top-36"
-              }
-            >
-              <ClinicMap
-                clinics={visibleItems.map((i) => i.clinic)}
-                service={service}
-                citySlug={city.slug}
-                hoveredSlug={hoveredSlug}
-                onMarkerHover={setHoveredSlug}
-                eager={mobileView === "map"}
-                className="h-[65vh] lg:h-[calc(100vh-11rem)] min-h-[420px]"
-              />
-            </aside>
+            {/* Right column: Sticky map on desktop; full view on mobile when toggled (hidden when 0 mappable clinics) */}
+            {hasAnyMapPins && (
+              <aside
+                className={
+                  mobileView === "map"
+                    ? "block lg:sticky lg:top-36"
+                    : "hidden lg:block lg:sticky lg:top-36"
+                }
+              >
+                <ClinicMap
+                  clinics={visibleItems.map((i) => i.clinic)}
+                  service={service}
+                  citySlug={city.slug}
+                  hoveredSlug={hoveredSlug}
+                  onMarkerHover={setHoveredSlug}
+                  eager={mobileView === "map"}
+                  className="h-[65vh] lg:h-[calc(100vh-11rem)] min-h-[420px]"
+                />
+              </aside>
+            )}
           </div>
         )}
       </main>
@@ -1241,7 +1261,7 @@ function CityPage() {
       </footer>
 
       {/* Mobile sticky bottom button: "Visa på karta" */}
-      {filtered.length > 0 && (
+      {filtered.length > 0 && hasAnyMapPins && (
         <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-paper border-t border-ink/12 p-3">
           <button
             type="button"
