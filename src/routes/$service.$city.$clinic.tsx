@@ -187,7 +187,7 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
             "@type": "BreadcrumbList",
             itemListElement: [
               { "@type": "ListItem", position: 1, name: "Nakima", item: "https://nakima.se/" },
-              { "@type": "ListItem", position: 2, name: label.singular, item: `https://nakima.se/${service}/${params.city}` },
+              { "@type": "ListItem", position: 2, name: label.singular, item: `https://nakima.se/${service}` },
               { "@type": "ListItem", position: 3, name: city.name, item: `https://nakima.se/${service}/${params.city}` },
               { "@type": "ListItem", position: 4, name: clinic.name, item: canonicalUrl },
             ],
@@ -244,7 +244,9 @@ function ClinicPage() {
       <div className="max-w-7xl mx-auto px-6 pt-4 pb-2 text-xs uppercase tracking-widest text-ink-soft">
         <Link to="/" className="hover:text-orange">Nakima</Link>
         <span className="mx-2">/</span>
-        <span>{label.singular}</span>
+        <Link to="/$service" params={{ service }} className="hover:text-orange">
+          {label.singular}
+        </Link>
         <span className="mx-2">/</span>
         <Link
           to="/$service/$city"

@@ -204,7 +204,7 @@ export const Route = createFileRoute("/$service/$city/")({
                 "@type": "ListItem",
                 position: 2,
                 name: label.singular,
-                item: canonicalUrl,
+                item: `https://nakima.se/${service}`,
               },
               {
                 "@type": "ListItem",
@@ -592,7 +592,13 @@ function CityPage() {
         <span className="mx-2" aria-hidden="true">
           /
         </span>
-        <span>{label.singular}</span>
+        <Link
+          to="/$service"
+          params={{ service }}
+          className="hover:underline text-[#55635A]"
+        >
+          {label.singular}
+        </Link>
         <span className="mx-2" aria-hidden="true">
           /
         </span>

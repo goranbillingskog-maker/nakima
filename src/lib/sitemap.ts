@@ -51,6 +51,27 @@ export async function buildSitemapEntries(): Promise<SitemapEntry[]> {
   const services = ["naprapat", "kiropraktor", "massage", "fysioterapeut"] as const;
 
   for (const service of services) {
+    // Profession landing page (e.g. /naprapat)
+    const serviceClinics = dbClinics.filter(
+      (c) =>
+        (service === "naprapat" && c.has_naprapat) ||
+        (service === "kiropraktor" && c.has_kiropraktor) ||
+        (service === "massage" && c.has_massage) ||
+        (service === "fysioterapeut" && c.has_fysioterapeut)
+    );
+    const serviceLastmod =
+      serviceClinics
+        .map((c) => c.last_verified_at ?? datasetLastmod)
+        .sort()
+        .at(-1) ?? datasetLastmod;
+
+    entries.push({
+      path: `/${service}`,
+      lastmod: serviceLastmod,
+      changefreq: "weekly",
+      priority: "0.95",
+    });
+
     for (const city of cities) {
       // Check if there are clinics for this service in this city
       const hasServiceInCity = dbClinics.some(

@@ -82,8 +82,8 @@ export function SiteHeader({
             return (
               <Link
                 key={item.slug}
-                to="/$service/$city"
-                params={{ service: item.slug, city: "stockholm" }}
+                to="/$service"
+                params={{ service: item.slug }}
                 aria-current={isActive ? "page" : undefined}
                 className={
                   isActive
@@ -179,8 +179,8 @@ export function SiteHeader({
                 return (
                   <Link
                     key={item.slug}
-                    to="/$service/$city"
-                    params={{ service: item.slug, city: "stockholm" }}
+                    to="/$service"
+                    params={{ service: item.slug }}
                     onClick={() => setMenuOpen(false)}
                     aria-current={isActive ? "page" : undefined}
                     className={`min-h-[44px] px-3 flex items-center text-base font-medium border-b border-ink/8 ${
