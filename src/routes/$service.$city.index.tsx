@@ -282,6 +282,7 @@ function CityPage() {
 
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<"list" | "map">("list");
   const [mobileSheet, setMobileSheet] = useState<"filter" | "sort" | null>(null);
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(
@@ -295,7 +296,18 @@ function CityPage() {
   // Reset pagination when filters change
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
+    setSelectedSlug(null);
   }, [q, omrade, sort, boka, kvall, engelska, idrott, pris, city.slug, service]);
+
+  const handleMarkerSelect = (slug: string) => {
+    setSelectedSlug(slug);
+    if (typeof document !== "undefined" && window.innerWidth >= 1024) {
+      const el = document.getElementById(`clinic-card-${slug}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  };
 
   // Restore cached geolocation
   useEffect(() => {
@@ -484,6 +496,13 @@ function CityPage() {
   const hasAnyMapPins = useMemo(
     () => visibleItems.some(({ clinic }) => hasValidCoordinates(clinic)),
     [visibleItems]
+  );
+  const selectedItem = useMemo(
+    () =>
+      selectedSlug
+        ? visibleItems.find(({ clinic }) => clinic.slug === selectedSlug) ?? null
+        : null,
+    [selectedSlug, visibleItems]
   );
 
   // Active filter chips (for mobile badge count & removable pills)
@@ -987,6 +1006,7 @@ function CityPage() {
                     distance={distance}
                     index={hasAnyMapPins ? idx + 1 : undefined}
                     isHighlighted={hoveredSlug === clinic.slug}
+                    isSelected={selectedSlug === clinic.slug}
                     onMouseEnter={() => setHoveredSlug(clinic.slug)}
                     onMouseLeave={() => setHoveredSlug(null)}
                   />
@@ -1020,10 +1040,36 @@ function CityPage() {
                   service={service}
                   citySlug={city.slug}
                   hoveredSlug={hoveredSlug}
+                  selectedSlug={selectedSlug}
                   onMarkerHover={setHoveredSlug}
+                  onMarkerSelect={handleMarkerSelect}
                   eager={mobileView === "map"}
                   className="h-[65vh] lg:h-[calc(100vh-11rem)] min-h-[420px]"
                 />
+                {mobileView === "map" && selectedItem && (
+                  <div className="lg:hidden mt-4">
+                    <div className="flex items-center justify-between mb-2 text-xs text-[#55635A]">
+                      <span className="uppercase tracking-widest font-bold">
+                        Vald på kartan
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSlug(null)}
+                        className="underline text-ink"
+                      >
+                        Stäng
+                      </button>
+                    </div>
+                    <ClinicCard
+                      clinic={selectedItem.clinic}
+                      service={service}
+                      citySlug={city.slug}
+                      cityName={city.name}
+                      distance={selectedItem.distance}
+                      isSelected
+                    />
+                  </div>
+                )}
               </aside>
             )}
           </div>

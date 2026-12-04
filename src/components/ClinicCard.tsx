@@ -18,6 +18,7 @@ interface ClinicCardProps {
   distance: number | null;
   index?: number;
   isHighlighted?: boolean;
+  isSelected?: boolean;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
 }
@@ -30,6 +31,7 @@ export function ClinicCard({
   distance,
   index,
   isHighlighted = false,
+  isSelected = false,
   onMouseEnter,
   onMouseLeave,
 }: ClinicCardProps) {
@@ -75,12 +77,15 @@ export function ClinicCard({
 
   return (
     <article
+      id={`clinic-card-${clinic.slug}`}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className={`bg-paper border transition-colors p-4 md:p-6 ${
-        isHighlighted
-          ? "border-ink bg-sage/20"
-          : "border-ink/12 hover:border-ink/35"
+      className={`bg-paper border transition-colors p-4 md:p-6 scroll-mt-40 ${
+        isSelected
+          ? "border-[#E46A2E] ring-1 ring-[#E46A2E] bg-sage/25"
+          : isHighlighted
+            ? "border-ink bg-sage/20"
+            : "border-ink/12 hover:border-ink/35"
       }`}
     >
       {/* Läge D badges (when data supports it) */}
@@ -137,7 +142,7 @@ export function ClinicCard({
 
           {/* Main details */}
           <div className="flex-1 min-w-0">
-            {/* Row 1: neighborhood · distance · verified by clinic */}
+            {/* Row 1: neighborhood · street · distance · verified by clinic */}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#55635A] mb-1">
               {index != null && (
                 <span className="hidden md:inline-block font-semibold text-ink/60">
@@ -145,6 +150,12 @@ export function ClinicCard({
                 </span>
               )}
               <span>{displayNeighborhood}</span>
+              {clinic.street && clinic.street.trim() && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{clinic.street.trim()}</span>
+                </>
+              )}
               {distance != null && (
                 <>
                   <span aria-hidden="true">·</span>

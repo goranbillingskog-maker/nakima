@@ -8,7 +8,9 @@ interface ClinicMapProps {
   service: ServiceSlug;
   citySlug: string;
   hoveredSlug: string | null;
+  selectedSlug?: string | null;
   onMarkerHover?: (slug: string | null) => void;
+  onMarkerSelect?: (slug: string) => void;
   eager?: boolean;
   className?: string;
 }
@@ -30,7 +32,9 @@ export function ClinicMap({
   service,
   citySlug,
   hoveredSlug,
+  selectedSlug = null,
   onMarkerHover,
+  onMarkerSelect,
   eager = false,
   className = "h-[520px]",
 }: ClinicMapProps) {
@@ -137,9 +141,10 @@ export function ClinicMap({
       const lng = clinic.lng!;
       bounds.push([lat, lng]);
 
+      const isActive = hoveredSlug === clinic.slug || selectedSlug === clinic.slug;
       const marker = L.marker([lat, lng], {
-        icon: createPinIcon(L, index, hoveredSlug === clinic.slug),
-        zIndexOffset: hoveredSlug === clinic.slug ? 1000 : 0,
+        icon: createPinIcon(L, index, isActive),
+        zIndexOffset: isActive ? 1000 : 0,
       }).addTo(map);
 
       const safeName = clinic.name.replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -156,6 +161,7 @@ export function ClinicMap({
 
       marker.on("mouseover", () => onMarkerHover?.(clinic.slug));
       marker.on("mouseout", () => onMarkerHover?.(null));
+      marker.on("click", () => onMarkerSelect?.(clinic.slug));
 
       markersRef.current.set(clinic.slug, { marker, index });
     }
@@ -167,17 +173,17 @@ export function ClinicMap({
     }
   }, [isLoaded, clinics, service, citySlug]);
 
-  // Update pin highlight color on hover without recreating markers
+  // Update pin highlight color on hover or selection without recreating markers
   useEffect(() => {
     const L = leafletRef.current;
     if (!isLoaded || !L) return;
 
     markersRef.current.forEach(({ marker, index }, slug) => {
-      const highlighted = slug === hoveredSlug;
+      const highlighted = slug === hoveredSlug || slug === selectedSlug;
       marker.setIcon(createPinIcon(L, index, highlighted));
       marker.setZIndexOffset(highlighted ? 1000 : 0);
     });
-  }, [hoveredSlug, isLoaded]);
+  }, [hoveredSlug, selectedSlug, isLoaded]);
 
   return (
     <div
