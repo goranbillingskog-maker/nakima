@@ -15,6 +15,7 @@ import { Route as IntegritetspolicyRouteImport } from './routes/integritetspolic
 import { Route as KontaktRouteImport } from './routes/kontakt'
 import { Route as SaGranskarViRouteImport } from './routes/sa-granskar-vi'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as ServiceIndexRouteImport } from './routes/$service.index'
 import { Route as ServiceCityRouteImport } from './routes/$service.$city'
 import { Route as MagasinIndexRouteImport } from './routes/magasin.index'
 import { Route as MagasinSlugRouteImport } from './routes/magasin.$slug'
@@ -50,6 +51,11 @@ const SaGranskarViRoute = SaGranskarViRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServiceIndexRoute = ServiceIndexRouteImport.update({
+  id: '/$service/',
+  path: '/$service/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ServiceCityRoute = ServiceCityRouteImport.update({
@@ -92,6 +98,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$service/$city': typeof ServiceCityRouteWithChildren
   '/magasin/$slug': typeof MagasinSlugRoute
+  '/$service/': typeof ServiceIndexRoute
   '/magasin/': typeof MagasinIndexRoute
   '/$service/$city/$clinic': typeof ServiceCityClinicRoute
   '/magasin/guide/$slug': typeof MagasinGuideSlugRoute
@@ -105,6 +112,7 @@ export interface FileRoutesByTo {
   '/sa-granskar-vi': typeof SaGranskarViRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/magasin/$slug': typeof MagasinSlugRoute
+  '/$service': typeof ServiceIndexRoute
   '/magasin': typeof MagasinIndexRoute
   '/$service/$city/$clinic': typeof ServiceCityClinicRoute
   '/magasin/guide/$slug': typeof MagasinGuideSlugRoute
@@ -120,6 +128,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/$service/$city': typeof ServiceCityRouteWithChildren
   '/magasin/$slug': typeof MagasinSlugRoute
+  '/$service/': typeof ServiceIndexRoute
   '/magasin/': typeof MagasinIndexRoute
   '/$service/$city/$clinic': typeof ServiceCityClinicRoute
   '/magasin/guide/$slug': typeof MagasinGuideSlugRoute
@@ -136,6 +145,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/$service/$city'
     | '/magasin/$slug'
+    | '/$service/'
     | '/magasin/'
     | '/$service/$city/$clinic'
     | '/magasin/guide/$slug'
@@ -149,6 +159,7 @@ export interface FileRouteTypes {
     | '/sa-granskar-vi'
     | '/sitemap.xml'
     | '/magasin/$slug'
+    | '/$service'
     | '/magasin'
     | '/$service/$city/$clinic'
     | '/magasin/guide/$slug'
@@ -163,6 +174,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/$service/$city'
     | '/magasin/$slug'
+    | '/$service/'
     | '/magasin/'
     | '/$service/$city/$clinic'
     | '/magasin/guide/$slug'
@@ -178,6 +190,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ServiceCityRoute: typeof ServiceCityRouteWithChildren
   MagasinSlugRoute: typeof MagasinSlugRoute
+  ServiceIndexRoute: typeof ServiceIndexRoute
   MagasinIndexRoute: typeof MagasinIndexRoute
   MagasinGuideSlugRoute: typeof MagasinGuideSlugRoute
 }
@@ -224,6 +237,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$service/': {
+      id: '/$service/'
+      path: '/$service'
+      fullPath: '/$service/'
+      preLoaderRoute: typeof ServiceIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$service/$city': {
@@ -294,6 +314,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ServiceCityRoute: ServiceCityRouteWithChildren,
   MagasinSlugRoute: MagasinSlugRoute,
+  ServiceIndexRoute: ServiceIndexRoute,
   MagasinIndexRoute: MagasinIndexRoute,
   MagasinGuideSlugRoute: MagasinGuideSlugRoute,
 }

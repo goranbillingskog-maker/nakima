@@ -278,3 +278,108 @@ export async function fetchAvailableServicesInCity(
   if (data.some((r: any) => r.has_fysioterapeut)) found.push("fysioterapeut");
   return found;
 }
+
+export interface ServiceOverviewData {
+  totalClinics: number;
+  onlineBookingCount: number;
+  regionavtalCount: number;
+  latestUpdated: string | null;
+  cities: Array<{
+    slug: CitySlug;
+    count: number;
+    onlineCount: number;
+  }>;
+}
+
+/**
+ * Fetches aggregate per-city counts for a given service in a single lightweight query.
+ */
+export async function fetchServiceOverview(
+  service: ServiceSlug
+): Promise<ServiceOverviewData> {
+  if (!supabase) {
+    return {
+      totalClinics: 0,
+      onlineBookingCount: 0,
+      regionavtalCount: 0,
+      latestUpdated: null,
+      cities: [],
+    };
+  }
+
+  const serviceCol =
+    service === "naprapat"
+      ? "has_naprapat"
+      : service === "kiropraktor"
+        ? "has_kiropraktor"
+        : service === "massage"
+          ? "has_massage"
+          : "has_fysioterapeut";
+
+  const allRows: Array<{
+    region: string;
+    booking_url: string | null;
+    has_regionavtal: boolean | null;
+    updated_at: string | null;
+    last_verified_at: string | null;
+  }> = [];
+
+  const pageSize = 1000;
+  let from = 0;
+  while (true) {
+    const { data, error } = await supabase
+      .from("clinics")
+      .select("region, booking_url, has_regionavtal, updated_at, last_verified_at")
+      .eq(serviceCol, true)
+      .range(from, from + pageSize - 1);
+
+    if (error || !data || data.length === 0) break;
+    allRows.push(...(data as any[]));
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  const cityMap = new Map<string, { count: number; onlineCount: number }>();
+  let onlineBookingCount = 0;
+  let regionavtalCount = 0;
+  let latestTs = 0;
+  let latestStr: string | null = null;
+
+  for (const row of allRows) {
+    const entry = cityMap.get(row.region) ?? { count: 0, onlineCount: 0 };
+    entry.count += 1;
+    if (row.booking_url) {
+      entry.onlineCount += 1;
+      onlineBookingCount += 1;
+    }
+    if (row.has_regionavtal) {
+      regionavtalCount += 1;
+    }
+    cityMap.set(row.region, entry);
+
+    const candidate = row.updated_at || row.last_verified_at;
+    if (candidate) {
+      const ts = new Date(candidate).getTime();
+      if (!Number.isNaN(ts) && ts > latestTs) {
+        latestTs = ts;
+        latestStr = candidate;
+      }
+    }
+  }
+
+  const cities = Array.from(cityMap.entries())
+    .map(([slug, stats]) => ({
+      slug: slug as CitySlug,
+      count: stats.count,
+      onlineCount: stats.onlineCount,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    totalClinics: allRows.length,
+    onlineBookingCount,
+    regionavtalCount,
+    latestUpdated: latestStr,
+    cities,
+  };
+}
