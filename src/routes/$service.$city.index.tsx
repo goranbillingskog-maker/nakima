@@ -15,6 +15,7 @@ import {
 import {
   ALL_SERVICES,
   NEARBY_CITIES,
+  SYMPTOM_OPTIONS,
   formatClinicCount,
   getLatestUpdatedDate,
   hasEnglishLanguage,
@@ -58,6 +59,7 @@ const searchSchema = z.object({
   q: z.string().optional(),
   omrade: z.string().optional(),
   sort: z.enum(sortOptions).optional(),
+  besvar: z.string().optional(),
   boka: z.boolean().optional(),
   kvall: z.boolean().optional(),
   engelska: z.boolean().optional(),
@@ -270,6 +272,7 @@ function CityPage() {
   const q = search.q ?? "";
   const omrade = search.omrade ?? "";
   const sort: SortOption = search.sort ?? "recommended";
+  const besvar = search.besvar ?? "";
   const boka = Boolean(search.boka);
   const kvall = Boolean(search.kvall);
   const engelska = Boolean(search.engelska);
@@ -297,7 +300,7 @@ function CityPage() {
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
     setSelectedSlug(null);
-  }, [q, omrade, sort, boka, kvall, engelska, idrott, pris, city.slug, service]);
+  }, [q, omrade, sort, besvar, boka, kvall, engelska, idrott, pris, city.slug, service]);
 
   const handleMarkerSelect = (slug: string) => {
     setSelectedSlug(slug);
@@ -334,6 +337,7 @@ function CityPage() {
         if (merged.q && merged.q.trim()) cleaned.q = merged.q;
         if (merged.omrade && merged.omrade.trim()) cleaned.omrade = merged.omrade;
         if (merged.sort && merged.sort !== "recommended") cleaned.sort = merged.sort;
+        if (merged.besvar && merged.besvar.trim()) cleaned.besvar = merged.besvar;
         if (merged.boka) cleaned.boka = true;
         if (merged.kvall) cleaned.kvall = true;
         if (merged.engelska) cleaned.engelska = true;
@@ -434,6 +438,14 @@ function CityPage() {
     }));
   }, [clinics, userPos]);
 
+  // Only show symptom buttons that actually have matching clinics on this city page
+  const availableSymptoms = useMemo(() => {
+    return SYMPTOM_OPTIONS.map((opt) => ({
+      ...opt,
+      count: clinics.filter((c) => c.symptoms?.includes(opt.slug)).length,
+    })).filter((opt) => opt.count > 0);
+  }, [clinics]);
+
   // Filtered and sorted clinic list
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -442,6 +454,7 @@ function CityPage() {
         const norm = normalizeNeighborhood(clinic.neighborhood, city.slug);
         if (norm !== omrade) return false;
       }
+      if (besvar && !clinic.symptoms?.includes(besvar)) return false;
       if (boka && !clinic.booking_url) return false;
       if (kvall && !hasEveningOrWeekendHours(clinic)) return false;
       if (engelska && !hasEnglishLanguage(clinic)) return false;
@@ -482,6 +495,7 @@ function CityPage() {
     q,
     omrade,
     sort,
+    besvar,
     boka,
     kvall,
     engelska,
@@ -519,6 +533,15 @@ function CityPage() {
       key: "omrade",
       label: omrade,
       onRemove: () => updateSearch({ omrade: undefined }),
+    });
+  }
+  if (besvar) {
+    const symptomLabel =
+      SYMPTOM_OPTIONS.find((s) => s.slug === besvar)?.label ?? besvar;
+    activeFilters.push({
+      key: "besvar",
+      label: symptomLabel,
+      onRemove: () => updateSearch({ besvar: undefined }),
     });
   }
   if (boka) {
@@ -731,17 +754,44 @@ function CityPage() {
         </div>
       </section>
 
-      {/* 5. "Var har du ont?" (knappar dolda tills besvärstaggar finns i Supabase; visar vägledningslänken) */}
-      <section className="max-w-7xl mx-auto px-4 md:px-6 pb-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-ink/10 pt-5">
-          <h2 className="font-serif text-2xl text-ink">Var har du ont?</h2>
-          <Link
-            to="/magasin/$slug"
-            params={{ slug: "naprapat-kiropraktor-eller-fysioterapeut" }}
-            className="text-sm font-medium text-ink underline underline-offset-4 hover:opacity-80"
-          >
-            Osäker på yrke? Jämför naprapat, kiropraktor och fysio →
-          </Link>
+      {/* 5. "Var har du ont?" */}
+      <section aria-label="Filtrera efter besvär" className="max-w-7xl mx-auto px-4 md:px-6 pb-6">
+        <div className="border-t border-ink/10 pt-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <h2 className="font-serif text-2xl text-ink">Var har du ont?</h2>
+            <Link
+              to="/magasin/$slug"
+              params={{ slug: "naprapat-kiropraktor-eller-fysioterapeut" }}
+              className="text-sm font-medium text-ink underline underline-offset-4 hover:opacity-80"
+            >
+              Osäker på yrke? Jämför naprapat, kiropraktor och fysio →
+            </Link>
+          </div>
+
+          {availableSymptoms.length > 0 && (
+            <div className="flex flex-nowrap md:flex-wrap gap-2 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0">
+              {availableSymptoms.map((opt) => {
+                const isActive = besvar === opt.slug;
+                return (
+                  <button
+                    key={opt.slug}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() =>
+                      updateSearch({ besvar: isActive ? undefined : opt.slug })
+                    }
+                    className={`shrink-0 min-h-[44px] px-4 py-2 text-sm font-medium border transition-colors whitespace-nowrap ${
+                      isActive
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-white text-ink border-ink/20 hover:border-ink hover:bg-sage/40"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 
