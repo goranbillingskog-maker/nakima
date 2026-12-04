@@ -28,6 +28,7 @@ export async function buildSitemapEntries(): Promise<SitemapEntry[]> {
     { path: "/ansvarsfriskrivning", lastmod: "2026-08-13", changefreq: "monthly", priority: "0.4" },
     { path: "/integritetspolicy", lastmod: "2026-08-13", changefreq: "monthly", priority: "0.4" },
     { path: "/kontakt", lastmod: "2026-08-13", changefreq: "monthly", priority: "0.5" },
+    { path: "/sa-granskar-vi", lastmod: "2026-12-04", changefreq: "monthly", priority: "0.5" },
   ];
 
   // Add magazine articles

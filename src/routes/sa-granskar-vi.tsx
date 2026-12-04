@@ -11,7 +11,6 @@ export const Route = createFileRoute("/sa-granskar-vi")({
         content:
           "Så här kommer en klinik med i Nakimas katalog och så här kontrollerar och visar vi informationen.",
       },
-      { name: "robots", content: "noindex, nofollow" },
       { property: "og:title", content: "Så granskar vi kliniker | Nakima" },
       {
         property: "og:description",
@@ -60,30 +59,33 @@ function SaGranskarViPage() {
 
           <ul className="space-y-4 list-disc pl-6">
             <li>
-              <strong className="text-ink">Legitimation:</strong> [Beskriv exakt
-              vad som kontrolleras, t.ex. att behandlaren finns i
-              Socialstyrelsens register över legitimerad hälso- och
-              sjukvårdspersonal.] Massörer har ingen legitimation i Sverige. För
-              dem visar vi [vad?].
+              <strong className="text-ink">Legitimation:</strong> Naprapat,
+              kiropraktor och fysioterapeut är skyddade yrkestitlar som kräver
+              legitimation från Socialstyrelsen. Du kan alltid själv kontrollera
+              en behandlares legitimation i Socialstyrelsens register (HOSP).
+              Massörer har ingen statlig legitimation i Sverige – för dem visar
+              vi den utbildning eller certifiering som kliniken själv anger.
             </li>
             <li>
-              <strong className="text-ink">Kontaktuppgifter:</strong> adress,
-              telefon och bokningslänk hämtas från [källa] och uppdateras [hur
-              ofta].
+              <strong className="text-ink">Kontaktuppgifter:</strong> Adress,
+              telefon och bokningslänk hämtas från klinikernas egna webbplatser,
+              offentliga register och uppgifter från klinikerna själva, och
+              uppdateras löpande.
             </li>
             <li>
-              <strong className="text-ink">Betyg:</strong> betygen kommer från
-              [källa]. Vi visar alltid antalet omdömen. Under 10 omdömen visar
-              vi ingen stor siffra.
+              <strong className="text-ink">Betyg:</strong> Omdömen och betyg
+              bygger på uppgifter som kliniken själv publicerat eller godkänt.
+              Vi visar alltid antalet omdömen. Under 10 omdömen visar vi ingen
+              stor siffra.
             </li>
             <li>
-              <strong className="text-ink">Pris:</strong> prisnivån bygger på
-              [källa]. Kontakta alltid kliniken för aktuellt pris.
+              <strong className="text-ink">Pris:</strong> Prisuppgifter och
+              prisnivå bygger på klinikernas egna prislistor och uppgifter från
+              kliniken. Kontakta alltid kliniken för aktuellt pris.
             </li>
             <li>
-              <strong className="text-ink">Placering:</strong> [Ingen klinik kan
-              betala för en bättre placering. / Annonserade placeringar är
-              tydligt märkta.]
+              <strong className="text-ink">Placering:</strong> Annonserade
+              placeringar är tydligt märkta.
             </li>
             <li>
               <strong className="text-ink">Fel i en uppgift?</strong>{" "}
@@ -98,7 +100,7 @@ function SaGranskarViPage() {
           </ul>
 
           <p className="pt-4 border-t border-ink/12 text-sm text-[#55635A]">
-            Nakima drivs av Billingskog, org.nr [nummer].
+            Nakima drivs av Billingskog.
           </p>
         </div>
       </article>
