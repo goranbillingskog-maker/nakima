@@ -203,7 +203,7 @@ export function ClinicCard({
                   Få omdömen än ({reviewCount} st, snitt {rating.toFixed(1)})
                 </span>
               ) : (
-                <span className="text-[#55635A]">Inga omdömen än</span>
+                <span className="text-[#55635A]">Omdömen ej inlästa</span>
               )}
             </div>
 

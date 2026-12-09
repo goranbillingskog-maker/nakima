@@ -76,5 +76,6 @@ export interface DatabaseClinic {
   has_egenremiss?: boolean | null;
   has_frikort?: boolean | null;
   clinic_verified_at?: string | null;
+  first_visit_duration_min?: number | null;
   symptoms?: string[] | null;
 }

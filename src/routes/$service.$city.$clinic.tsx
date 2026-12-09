@@ -46,18 +46,23 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
 
     const related = await fetchRelatedClinics(clinic, 3);
     
-    // Create FAQ using the original structure compatible format
-    const legacyClinicCompat = {
-      name: clinic.name,
-      street: clinic.street || "",
-      postal: clinic.postal || "",
-      neighborhood: clinic.neighborhood || "",
-      phone: clinic.phone || "",
-      bookingUrl: clinic.booking_url,
-      priceLevel: (clinic.price_level ?? 2) as 1 | 2 | 3,
-      services: clinic.services as ServiceSlug[],
-    };
-    const faq = getClinicFaq(legacyClinicCompat as any, city);
+    // Create FAQ using the clinic's live database fields
+    const faq = getClinicFaq(
+      {
+        name: clinic.name,
+        street: clinic.street || "",
+        postal: clinic.postal || "",
+        neighborhood: clinic.neighborhood || "",
+        phone: clinic.phone || "",
+        website: clinic.website || null,
+        bookingUrl: clinic.booking_url,
+        priceLevel: (clinic.price_level ?? 2) as 1 | 2 | 3,
+        priceFirstVisitSek: clinic.price_first_visit_sek,
+        firstVisitDurationMin: clinic.first_visit_duration_min ?? null,
+        services: clinic.services as ServiceSlug[],
+      },
+      city
+    );
     
     return { city, clinic, mappedClinic, related, faq, service: serviceSlug };
   },
@@ -275,6 +280,11 @@ function ClinicPage() {
               Etablerad {clinic.established}
             </span>
           )}
+          {clinic.clinic_verified_at && (
+            <span className="border border-ink/30 bg-sage/50 text-ink text-[10px] font-bold uppercase tracking-widest px-3 py-1">
+              ✓ Uppdaterad av kliniken
+            </span>
+          )}
         </div>
         <h1 className="font-serif text-5xl md:text-7xl leading-[1.05] tracking-tight mb-6 max-w-4xl">
           {clinic.name}
@@ -305,18 +315,31 @@ function ClinicPage() {
               <>
                 <div className="font-serif text-3xl text-ink-soft">—</div>
                 <div className="uppercase tracking-widest text-[10px]">
-                  Inga omdömen ännu
+                  Omdömen ej inlästa
                 </div>
               </>
             )}
           </div>
           <div>
-            <div className="font-serif text-3xl text-ink">
-              {priceLabel(priceLevel as 1|2|3)}
-            </div>
-            <div className="uppercase tracking-widest text-[10px]">
-              {price.dots} · {price.range}
-            </div>
+            {clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0 ? (
+              <>
+                <div className="font-serif text-3xl text-ink">
+                  {clinic.price_first_visit_sek} kr
+                </div>
+                <div className="uppercase tracking-widest text-[10px]">
+                  Första besök · {price.label}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-serif text-3xl text-ink">
+                  {priceLabel(priceLevel as 1|2|3)}
+                </div>
+                <div className="uppercase tracking-widest text-[10px]">
+                  {price.dots} · {price.range}
+                </div>
+              </>
+            )}
           </div>
           <div>
             <div className="font-serif text-3xl text-ink">
@@ -403,11 +426,11 @@ function ClinicPage() {
           {/* First visit expectations */}
           <div>
             <h2 className="font-serif text-3xl md:text-4xl mb-4">
-              Vad händer vid ditt första besök?
+              Så går ett första besök normalt till
             </h2>
             <ol className="space-y-4 text-ink-soft leading-relaxed">
               <li className="border-l-2 border-orange pl-4">
-                <strong className="text-ink font-serif text-lg block mb-1">1. Anamnes (10–15 min)</strong>
+                <strong className="text-ink font-serif text-lg block mb-1">1. Anamnes</strong>
                 Samtal där behandlaren går igenom dina besvär, sjukdomshistorik och livssituation för att förstå orsakerna.
               </li>
               <li className="border-l-2 border-orange pl-4">
@@ -495,6 +518,15 @@ function ClinicPage() {
                       className="text-ink underline hover:text-orange break-all"
                     >
                       Boka online
+                    </a>
+                  ) : clinic.website ? (
+                    <a
+                      href={clinic.website}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="text-ink underline hover:text-orange"
+                    >
+                      Via klinikens webbplats
                     </a>
                   ) : (
                     <span className="text-ink-soft">Ring för bokning</span>
@@ -593,15 +625,36 @@ function ClinicPage() {
 
           {/* Price */}
           <div className="border border-ink/15 bg-paper p-6">
-            <h2 className="font-serif text-2xl mb-4">Prisnivå</h2>
-            <div className="flex items-baseline gap-3 mb-2">
-              <span className="text-orange text-2xl">{price.dots}</span>
-              <span className="font-serif text-xl text-ink">{price.label}</span>
-            </div>
-            <p className="text-sm text-ink-soft">
-              {price.range} för en standardbehandling. Första besöket kan
-              vara något dyrare.
-            </p>
+            <h2 className="font-serif text-2xl mb-4">
+              {clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0 ? "Pris" : "Prisnivå"}
+            </h2>
+            {clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0 ? (
+              <>
+                <div className="flex items-baseline gap-3 mb-2">
+                  <span className="font-serif text-2xl text-ink">
+                    {clinic.price_first_visit_sek} kr
+                  </span>
+                  <span className="text-xs uppercase tracking-widest text-ink-soft">
+                    Första besök
+                  </span>
+                </div>
+                <p className="text-sm text-ink-soft">
+                  Angivet pris för ett första besök. Se klinikens webbplats för
+                  aktuell prislista.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-baseline gap-3 mb-2">
+                  <span className="text-orange text-2xl">{price.dots}</span>
+                  <span className="font-serif text-xl text-ink">{price.label}</span>
+                </div>
+                <p className="text-sm text-ink-soft">
+                  Vanligtvis {price.range} för en behandling. Se klinikens
+                  webbplats eller kontakta kliniken för aktuell prislista.
+                </p>
+              </>
+            )}
           </div>
         </aside>
       </section>
@@ -644,7 +697,7 @@ function ClinicPage() {
                         `★ ${r.rating.toFixed(1)} · få omdömen`
                       )
                     ) : (
-                      "Inga omdömen"
+                      "Omdömen ej inlästa"
                     )}
                   </div>
                 </Link>

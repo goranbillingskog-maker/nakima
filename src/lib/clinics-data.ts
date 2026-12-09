@@ -8563,11 +8563,11 @@ export const clinics: Clinic[] = [
     postal: "211 52 Rådmansvången / Centrum",
     services: ["naprapat", "massage"],
     blurb:
-      "Malmös största naprapatverksamhet (fd Naprapatlandslaget Malmö). Tre kliniker. Snabb hjälp utan remiss. Vardagar 07:00–18:00.",
+      "Malmös största naprapatverksamhet (fd Naprapatlandslaget Malmö). Tre kliniker. Snabb hjälp utan remiss. Ett första besök är 40 minuter. Vardagar 07:00–18:00.",
     rating: 4.9,
     reviewCount: 300,
     priceLevel: 2,
-    bookingUrl: null,
+    bookingUrl: "https://smood.app.myaimi.se/boka/city?step=2",
     phone: "040-30 15 90",
     featured: true,
     openingHours: {
@@ -8581,7 +8581,7 @@ export const clinics: Clinic[] = [
     specialties: ["naprapati", "idrottsmassage"],
     paymentMethods: ["Friskvård", "ePassi", "Kort", "Swish"],
     website: "https://www.smood.se/",
-    updatedAt: "2026-08-07",
+    updatedAt: "2026-12-09",
   },
   {
     slug: "smood-vastra-hamnen",
@@ -8591,12 +8591,12 @@ export const clinics: Clinic[] = [
     street: "Lovartsgatan 10",
     postal: "211 19 Västra Hamnen",
     services: ["naprapat", "massage"],
-    blurb: "Del av Smood. Vardagar 07:00–19:00.",
-    rating: null,
-    reviewCount: null,
-    ratingSource: null,
+    blurb: "Del av Smood. Ett första besök är 40 minuter. Vardagar 07:00–19:00.",
+    rating: 4.9,
+    reviewCount: 300,
+    ratingSource: "Reco",
     priceLevel: 2,
-    bookingUrl: null,
+    bookingUrl: "https://smood.app.myaimi.se/boka/vastrahamnen?step=2",
     phone: "040-30 18 32",
     openingHours: {
       mon: "07:00–19:00",
@@ -8605,9 +8605,10 @@ export const clinics: Clinic[] = [
       thu: "07:00–19:00",
       fri: "07:00–19:00",
     },
+    specialties: ["naprapati", "idrottsmassage"],
     paymentMethods: ["Friskvård", "ePassi", "Kort", "Swish"],
     website: "https://www.smood.se/",
-    updatedAt: "2026-08-07",
+    updatedAt: "2026-12-09",
   },
   {
     slug: "smood-hyllie",
@@ -8617,16 +8618,17 @@ export const clinics: Clinic[] = [
     street: "Hyllie Boulevard 21",
     postal: "215 23 Hyllie",
     services: ["naprapat", "massage"],
-    blurb: "Del av Smood. Nära Emporia.",
-    rating: null,
-    reviewCount: null,
-    ratingSource: null,
+    blurb: "Del av Smood. Nära Emporia. Ett första besök är 40 minuter.",
+    rating: 4.9,
+    reviewCount: 300,
+    ratingSource: "Reco",
     priceLevel: 2,
-    bookingUrl: null,
+    bookingUrl: "https://smoodhyllie.app.myaimi.se/boka/hyllie?step=2",
     phone: "040-62 00 750",
+    specialties: ["naprapati", "idrottsmassage"],
     paymentMethods: ["Friskvård", "ePassi", "Kort", "Swish"],
     website: "https://www.smood.se/",
-    updatedAt: "2026-08-07",
+    updatedAt: "2026-12-09",
   },
   {
     slug: "the-clinic-nyhamnen",
@@ -9761,11 +9763,46 @@ export const treatmentDescriptions: Record<
   },
 };
 
+export interface ClinicFaqInput {
+  name: string;
+  street: string;
+  postal: string;
+  neighborhood: string;
+  phone: string;
+  website?: string | null;
+  bookingUrl: string | null;
+  priceLevel: 1 | 2 | 3;
+  priceFirstVisitSek?: number | null;
+  firstVisitDurationMin?: number | null;
+  services: ServiceSlug[];
+}
+
 // Returns 5–6 Q&A entries suitable for on-page FAQ + FAQPage JSON-LD.
 // Mixes clinic-specific (address, boka) with evergreen (vad kostar, hur går det till).
-export function getClinicFaq(clinic: Clinic, city: City): { q: string; a: string }[] {
-  const serviceName = serviceLabels[clinic.services[0]].singular.toLowerCase();
-  const price = priceLevelInfo[clinic.priceLevel];
+export function getClinicFaq(clinic: ClinicFaqInput, city: City): { q: string; a: string }[] {
+  const primaryService = clinic.services[0] ?? "naprapat";
+  const serviceName = serviceLabels[primaryService].singular.toLowerCase();
+  const price = getPriceLevelInfo(clinic.priceLevel);
+
+  const bookingAnswer = clinic.bookingUrl
+    ? `Du kan boka tid online direkt via klinikens bokningssystem${
+        clinic.phone ? ` eller ringa ${clinic.phone}` : ""
+      }.`
+    : clinic.phone && clinic.website
+      ? `Du kan boka eller kontakta kliniken via deras webbplats eller ringa ${clinic.phone}.`
+      : clinic.phone
+        ? `Ring ${clinic.phone} för att boka tid.`
+        : `Kontakta kliniken direkt via deras webbsida för att boka tid.`;
+
+  const priceAnswer =
+    clinic.priceFirstVisitSek && clinic.priceFirstVisitSek > 0
+      ? `En behandling (första besök) hos ${clinic.name} kostar ${clinic.priceFirstVisitSek} kr enligt vår senaste uppgift. Se klinikens webbplats eller bokningssida för aktuell prislista och eventuella andra behandlingstyper.`
+      : `${clinic.name} ligger på prisnivå ${price.dots} (${price.label}) – vanligtvis ${price.range} för en behandling. Se klinikens webbplats eller kontakta kliniken för aktuell prislista.`;
+
+  const durationSentence =
+    clinic.firstVisitDurationMin && clinic.firstVisitDurationMin > 0
+      ? `Ett första besök hos ${clinic.name} är ${clinic.firstVisitDurationMin} minuter.`
+      : `Tidsåtgången varierar mellan olika kliniker (ofta 30–60 minuter) – se klinikens bokningssida för exakt besökslängd.`;
 
   return [
     {
@@ -9774,21 +9811,15 @@ export function getClinicFaq(clinic: Clinic, city: City): { q: string; a: string
     },
     {
       q: `Hur bokar jag tid hos ${clinic.name}?`,
-      a: clinic.bookingUrl
-        ? `Du kan boka tid online direkt via klinikens bokningssystem${
-            clinic.phone ? ` eller ringa ${clinic.phone}` : ""
-          }.`
-        : clinic.phone
-          ? `Ring ${clinic.phone} för att boka tid. Kliniken har inte online-bokning i skrivande stund.`
-          : `Kontakta kliniken direkt via deras webbsida för att boka tid.`,
+      a: bookingAnswer,
     },
     {
       q: `Vad kostar en behandling hos ${clinic.name}?`,
-      a: `${clinic.name} ligger på prisnivå ${price.dots} (${price.label}) – ${price.range} för en standardbehandling. Första besöket är ofta något längre och kan kosta mer. Kontakta kliniken för aktuell prislista.`,
+      a: priceAnswer,
     },
     {
       q: `Vad händer vid mitt första besök?`,
-      a: `Vid första besöket gör ${serviceName}en en anamnes (samtal om dina besvär), följt av en fysisk undersökning för att lokalisera orsaken. Därefter påbörjas behandling och du får med dig råd om träning eller ergonomi. Räkna med 45–60 minuter.`,
+      a: `Vid första besöket gör ${serviceName}en normalt en anamnes (samtal om dina besvär), följt av en fysisk undersökning för att lokalisera orsaken. Därefter påbörjas behandling och du får med dig råd om träning eller ergonomi. ${durationSentence}`,
     },
     {
       q: `Är ${clinic.name} legitimerad vårdgivare?`,
