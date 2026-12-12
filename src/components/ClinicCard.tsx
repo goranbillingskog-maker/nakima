@@ -39,6 +39,9 @@ export function ClinicCard({
 
   const initial = (clinic.name?.trim().charAt(0) || "N").toUpperCase();
   const showImage = Boolean(clinic.image_url && !imgError);
+  const isLogoImage = /\blogo(?:typ)?\b/i.test(
+    `${clinic.image_url || ""} ${clinic.image_alt || ""}`
+  );
 
   const displayNeighborhood =
     normalizeNeighborhood(clinic.neighborhood, citySlug) || cityName;
@@ -51,7 +54,11 @@ export function ClinicCard({
   // Facts row: price · opening hours today · English
   const factParts: string[] = [];
   if (clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0) {
-    factParts.push(`${clinic.price_first_visit_sek} kr första besök`);
+    factParts.push(
+      service === "massage"
+        ? `Massage från ${clinic.price_first_visit_sek} kr`
+        : `${clinic.price_first_visit_sek} kr första besök`
+    );
   }
   const todayHours = getTodayOpeningLabel(clinic);
   if (todayHours) {
@@ -118,7 +125,9 @@ export function ClinicCard({
             params={{ service, city: citySlug, clinic: clinic.slug }}
             preload="intent"
             aria-label={clinic.name}
-            className="shrink-0 w-[76px] h-[76px] md:w-[132px] md:h-[132px] bg-sage border border-ink/10 flex items-center justify-center overflow-hidden"
+            className={`shrink-0 w-[76px] h-[76px] md:w-[132px] md:h-[132px] border border-ink/10 flex items-center justify-center overflow-hidden ${
+              showImage && isLogoImage ? "bg-paper p-2" : "bg-sage"
+            }`}
           >
             {showImage ? (
               <img
@@ -128,7 +137,11 @@ export function ClinicCard({
                 width={132}
                 height={132}
                 onError={() => setImgError(true)}
-                className="w-full h-full object-cover"
+                className={
+                  isLogoImage
+                    ? "max-h-full max-w-full object-contain"
+                    : "w-full h-full object-cover"
+                }
               />
             ) : (
               <span

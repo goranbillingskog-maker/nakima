@@ -9800,7 +9800,17 @@ export function getClinicFaq(clinic: ClinicFaqInput, city: City): { q: string; a
 
   const priceAnswer =
     clinic.priceFirstVisitSek && clinic.priceFirstVisitSek > 0
-      ? `En behandling (första besök) hos ${clinic.name} kostar ${clinic.priceFirstVisitSek} kr enligt vår senaste uppgift. Se klinikens webbplats eller bokningssida för aktuell prislista och eventuella andra behandlingstyper.`
+      ? isMassageOnly
+        ? `Massage hos ${clinic.name} kostar från ${clinic.priceFirstVisitSek} kr.${
+            clinic.priceListUrl
+              ? ` Se aktuell prislista direkt på ${clinic.priceListUrl}.`
+              : " Se klinikens webbplats eller bokningssida för aktuell prislista."
+          }`
+        : `En behandling (första besök) hos ${clinic.name} kostar ${clinic.priceFirstVisitSek} kr enligt vår senaste uppgift.${
+            clinic.priceListUrl
+              ? ` Se aktuell prislista på ${clinic.priceListUrl}.`
+              : " Se klinikens webbplats eller bokningssida för aktuell prislista och eventuella andra behandlingstyper."
+          }`
       : clinic.priceListUrl
         ? `Se aktuell prislista direkt på ${clinic.name}s webbplats: ${clinic.priceListUrl}`
         : price

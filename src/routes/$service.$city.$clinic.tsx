@@ -1,4 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { useState } from "react";
 import { SiteHeader } from "@/components/SiteHeader";
 import {
   getCity,
@@ -101,6 +102,7 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
       ...(cleanDescription ? { description: cleanDescription } : {}),
       url: canonicalUrl,
       ...(clinic.phone ? { telephone: clinic.phone } : {}),
+      ...(clinic.image_url ? { image: clinic.image_url } : {}),
       ...(clinic.price_level != null ? { priceRange: "$".repeat(clinic.price_level) } : {}),
       address: {
         "@type": "PostalAddress",
@@ -178,6 +180,7 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
         { property: "og:type", content: "website" },
         { property: "og:url", content: canonicalUrl },
         { property: "og:locale", content: "sv_SE" },
+        ...(clinic.image_url ? [{ property: "og:image", content: clinic.image_url }] : []),
         { name: "twitter:card", content: "summary_large_image" },
       ],
       links: [{ rel: "canonical", href: canonicalUrl }],
@@ -232,7 +235,19 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
 
 function ClinicPage() {
   const { city, clinic, mappedClinic, related, faq, service } = Route.useLoaderData();
+  const [heroImgError, setHeroImgError] = useState(false);
   const tel = clinic.phone ? clinic.phone.replace(/\s/g, "") : "";
+  const showHeroImage = Boolean(clinic.image_url && !heroImgError);
+  const isLogoImage = /\blogo(?:typ)?\b/i.test(
+    `${clinic.image_url || ""} ${clinic.image_alt || ""}`
+  );
+  const openingHoursNote =
+    clinic.opening_hours_summary &&
+    /(förbok|enligt|bokning|akut|varierar|tidsbok|endast)/i.test(
+      clinic.opening_hours_summary
+    )
+      ? clinic.opening_hours_summary
+      : null;
   const { postalCode, addressLocality } = parsePostalAddress(
     clinic.postal,
     clinic.city || city.name
@@ -279,32 +294,67 @@ function ClinicPage() {
 
       {/* Hero */}
       <header className="max-w-7xl mx-auto px-6 pt-8 pb-12 border-b border-ink/10">
-        <div className="flex flex-wrap items-center gap-2 mb-6">
-          <span className="inline-block bg-sage text-ink px-3 py-1 text-[10px] font-bold uppercase tracking-widest">
-            {clinic.neighborhood || city.name} · {city.name}
-          </span>
-          {clinic.featured && (
-            <span className="bg-orange text-paper text-[10px] font-bold uppercase tracking-widest px-3 py-1">
-              Redaktionens val
-            </span>
-          )}
-          {clinic.established && (
-            <span className="border border-ink/30 text-ink-soft text-[10px] font-bold uppercase tracking-widest px-3 py-1">
-              Etablerad {clinic.established}
-            </span>
-          )}
-          {clinic.clinic_verified_at && (
-            <span className="border border-ink/30 bg-sage/50 text-ink text-[10px] font-bold uppercase tracking-widest px-3 py-1">
-              ✓ Uppdaterad av kliniken
-            </span>
+        <div
+          className={
+            showHeroImage
+              ? "grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start"
+              : ""
+          }
+        >
+          <div className={showHeroImage ? "lg:col-span-8" : ""}>
+            <div className="flex flex-wrap items-center gap-2 mb-6">
+              <span className="inline-block bg-sage text-ink px-3 py-1 text-[10px] font-bold uppercase tracking-widest">
+                {clinic.neighborhood || city.name} · {city.name}
+              </span>
+              {clinic.featured && (
+                <span className="bg-orange text-paper text-[10px] font-bold uppercase tracking-widest px-3 py-1">
+                  Redaktionens val
+                </span>
+              )}
+              {clinic.established && (
+                <span className="border border-ink/30 text-ink-soft text-[10px] font-bold uppercase tracking-widest px-3 py-1">
+                  Etablerad {clinic.established}
+                </span>
+              )}
+              {clinic.clinic_verified_at && (
+                <span className="border border-ink/30 bg-sage/50 text-ink text-[10px] font-bold uppercase tracking-widest px-3 py-1">
+                  ✓ Uppdaterad av kliniken
+                </span>
+              )}
+            </div>
+            <h1 className="font-serif text-5xl md:text-7xl leading-[1.05] tracking-tight mb-6 max-w-4xl">
+              {clinic.name}
+            </h1>
+            {cleanDescription && (
+              <p className="text-lg text-ink-soft max-w-3xl leading-relaxed">{cleanDescription}</p>
+            )}
+          </div>
+
+          {showHeroImage && (
+            <div className="lg:col-span-4">
+              <div
+                className={`aspect-[4/3] w-full overflow-hidden border border-ink/12 flex items-center justify-center ${
+                  isLogoImage ? "bg-paper p-6" : "bg-sage/40"
+                }`}
+              >
+                <img
+                  src={clinic.image_url!}
+                  alt={clinic.image_alt || clinic.name}
+                  width={640}
+                  height={480}
+                  fetchPriority="high"
+                  decoding="async"
+                  onError={() => setHeroImgError(true)}
+                  className={
+                    isLogoImage
+                      ? "max-h-full max-w-full object-contain"
+                      : "w-full h-full object-cover"
+                  }
+                />
+              </div>
+            </div>
           )}
         </div>
-        <h1 className="font-serif text-5xl md:text-7xl leading-[1.05] tracking-tight mb-6 max-w-4xl">
-          {clinic.name}
-        </h1>
-        {cleanDescription && (
-          <p className="text-lg text-ink-soft max-w-3xl leading-relaxed">{cleanDescription}</p>
-        )}
 
         <div className="mt-10 grid grid-cols-2 md:grid-cols-4 gap-6 text-sm text-ink-soft border-t border-ink/10 pt-8">
           <div>
@@ -337,10 +387,27 @@ function ClinicPage() {
             {clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0 ? (
               <>
                 <div className="font-serif text-3xl text-ink">
-                  {clinic.price_first_visit_sek} kr
+                  {isMassageOnly
+                    ? `från ${clinic.price_first_visit_sek} kr`
+                    : `${clinic.price_first_visit_sek} kr`}
                 </div>
                 <div className="uppercase tracking-widest text-[10px]">
-                  Första besök{price ? ` · ${price.label}` : ""}
+                  {isMassageOnly
+                    ? "Massage"
+                    : `Första besök${price ? ` · ${price.label}` : ""}`}
+                  {priceListUrl && (
+                    <>
+                      {" · "}
+                      <a
+                        href={priceListUrl}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="underline text-ink hover:text-orange transition-colors"
+                      >
+                        Prislista
+                      </a>
+                    </>
+                  )}
                 </div>
               </>
             ) : priceListUrl ? (
@@ -632,23 +699,34 @@ function ClinicPage() {
           <div className="border border-ink/15 bg-paper p-6">
             <h2 className="font-serif text-2xl mb-4">Öppettider</h2>
             {mappedClinic.openingHours ? (
-              <table className="w-full text-sm">
-                <tbody>
-                  {weekdayOrder.map((d) => {
-                    const value = mappedClinic.openingHours?.[d];
-                    return (
-                      <tr key={d} className="border-b border-ink/5 last:border-0">
-                        <td className="py-2 text-ink-soft uppercase tracking-widest text-[10px] font-bold">
-                          {weekdayLabels[d].short}
-                        </td>
-                        <td className="py-2 text-right text-ink">
-                          {value ?? "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <>
+                <table className="w-full text-sm">
+                  <tbody>
+                    {weekdayOrder.map((d) => {
+                      const value = mappedClinic.openingHours?.[d];
+                      return (
+                        <tr key={d} className="border-b border-ink/5 last:border-0">
+                          <td className="py-2 text-ink-soft uppercase tracking-widest text-[10px] font-bold">
+                            {weekdayLabels[d].short}
+                          </td>
+                          <td className="py-2 text-right text-ink">
+                            {value ?? "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {openingHoursNote && (
+                  <p className="mt-3 pt-3 border-t border-ink/10 text-xs text-ink-soft leading-relaxed">
+                    {openingHoursNote}
+                  </p>
+                )}
+              </>
+            ) : clinic.opening_hours_summary ? (
+              <p className="text-sm text-ink-soft leading-relaxed">
+                {clinic.opening_hours_summary}
+              </p>
             ) : (
               <p className="text-sm text-ink-soft leading-relaxed">
                 Öppettider har inte verifierats. Kontakta kliniken direkt eller
@@ -705,16 +783,35 @@ function ClinicPage() {
               <>
                 <div className="flex items-baseline gap-3 mb-2">
                   <span className="font-serif text-2xl text-ink">
-                    {clinic.price_first_visit_sek} kr
+                    {isMassageOnly
+                      ? `Massage från ${clinic.price_first_visit_sek} kr`
+                      : `${clinic.price_first_visit_sek} kr`}
                   </span>
-                  <span className="text-xs uppercase tracking-widest text-ink-soft">
-                    Första besök
-                  </span>
+                  {!isMassageOnly && (
+                    <span className="text-xs uppercase tracking-widest text-ink-soft">
+                      Första besök
+                    </span>
+                  )}
                 </div>
-                <p className="text-sm text-ink-soft">
-                  Angivet pris för ett första besök. Se klinikens webbplats för
-                  aktuell prislista.
-                </p>
+                {priceListUrl ? (
+                  <p className="text-sm text-ink-soft leading-relaxed">
+                    Se aktuell prislista direkt på klinikens webbplats:{" "}
+                    <a
+                      href={priceListUrl}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="text-ink underline hover:text-orange break-all"
+                    >
+                      {priceListUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                    </a>
+                  </p>
+                ) : (
+                  <p className="text-sm text-ink-soft">
+                    {isMassageOnly
+                      ? "Se klinikens webbplats för aktuell prislista."
+                      : "Angivet pris för ett första besök. Se klinikens webbplats för aktuell prislista."}
+                  </p>
+                )}
               </>
             ) : priceListUrl ? (
               <p className="text-sm text-ink-soft leading-relaxed">
