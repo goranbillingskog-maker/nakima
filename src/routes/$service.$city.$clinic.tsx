@@ -46,6 +46,9 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
 
     const related = await fetchRelatedClinics(clinic, 3);
     
+    const priceListUrl =
+      clinic.source_urls?.find((u: string) => /\/priser\b/i.test(u)) ?? null;
+
     // Create FAQ using the clinic's live database fields
     const faq = getClinicFaq(
       {
@@ -56,9 +59,11 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
         phone: clinic.phone || "",
         website: clinic.website || null,
         bookingUrl: clinic.booking_url,
-        priceLevel: (clinic.price_level ?? 2) as 1 | 2 | 3,
+        priceLevel: (clinic.price_level ?? null) as 1 | 2 | 3 | null,
         priceFirstVisitSek: clinic.price_first_visit_sek,
+        priceListUrl,
         firstVisitDurationMin: clinic.first_visit_duration_min ?? null,
+        practitioners: clinic.practitioners ?? null,
         services: clinic.services as ServiceSlug[],
       },
       city
@@ -96,7 +101,7 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
       ...(cleanDescription ? { description: cleanDescription } : {}),
       url: canonicalUrl,
       ...(clinic.phone ? { telephone: clinic.phone } : {}),
-      priceRange: "$".repeat(clinic.price_level ?? 2),
+      ...(clinic.price_level != null ? { priceRange: "$".repeat(clinic.price_level) } : {}),
       address: {
         "@type": "PostalAddress",
         streetAddress: clinic.street,
@@ -234,8 +239,16 @@ function ClinicPage() {
   );
   const cleanDescription = sanitizeClinicDescription(clinic.description);
   
-  const priceLevel = clinic.price_level ?? 2;
-  const price = getPriceLevelInfo(priceLevel);
+  const priceLevel = clinic.price_level ?? null;
+  const price = priceLevel ? getPriceLevelInfo(priceLevel) : null;
+  const priceListUrl =
+    clinic.source_urls?.find((u: string) => /\/priser\b/i.test(u)) ?? null;
+  const isMassageOnly =
+    clinic.services.length > 0 &&
+    clinic.services.every((s: string) => s === "massage") &&
+    !clinic.has_naprapat &&
+    !clinic.has_kiropraktor &&
+    !clinic.has_fysioterapeut;
   const primaryService = (clinic.services[0] || service) as ServiceSlug;
   const treatment = treatmentDescriptions[primaryService] || treatmentDescriptions.massage;
   const label = serviceLabels[service];
@@ -327,16 +340,39 @@ function ClinicPage() {
                   {clinic.price_first_visit_sek} kr
                 </div>
                 <div className="uppercase tracking-widest text-[10px]">
-                  Första besök · {price.label}
+                  Första besök{price ? ` · ${price.label}` : ""}
                 </div>
               </>
-            ) : (
+            ) : priceListUrl ? (
+              <>
+                <div className="font-serif text-3xl text-ink">
+                  <a
+                    href={priceListUrl}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="underline hover:text-orange transition-colors"
+                  >
+                    Prislista
+                  </a>
+                </div>
+                <div className="uppercase tracking-widest text-[10px]">
+                  Aktuella priser på webbplatsen
+                </div>
+              </>
+            ) : price && priceLevel ? (
               <>
                 <div className="font-serif text-3xl text-ink">
                   {priceLabel(priceLevel as 1|2|3)}
                 </div>
                 <div className="uppercase tracking-widest text-[10px]">
                   {price.dots} · {price.range}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-serif text-3xl text-ink-soft">—</div>
+                <div className="uppercase tracking-widest text-[10px]">
+                  Se klinikens prislista
                 </div>
               </>
             )}
@@ -350,10 +386,21 @@ function ClinicPage() {
             </div>
           </div>
           <div>
-            <div className="font-serif text-3xl text-ink">Leg.</div>
-            <div className="uppercase tracking-widest text-[10px]">
-              Socialstyrelsen
-            </div>
+            {isMassageOnly ? (
+              <>
+                <div className="font-serif text-3xl text-ink">Dipl.</div>
+                <div className="uppercase tracking-widest text-[10px]">
+                  Massör
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-serif text-3xl text-ink">Leg.</div>
+                <div className="uppercase tracking-widest text-[10px]">
+                  Socialstyrelsen
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -390,15 +437,24 @@ function ClinicPage() {
               <p className="text-ink-soft leading-relaxed mb-6">{cleanDescription}</p>
             )}
             <p className="text-ink-soft leading-relaxed">
-              Kliniken ligger i {clinic.neighborhood || city.name}, {city.name}, och tar emot patienter för
-              {" "}
-              {clinic.services.map((s: string, i: number) => (
-                <span key={s}>
-                  {i > 0 && (i === clinic.services.length - 1 ? " och " : ", ")}
-                  <strong className="text-ink">{serviceLabels[s as ServiceSlug]?.singular.toLowerCase() || s}</strong>
-                </span>
-              ))}
-              . Nakima har redaktionellt granskat {clinic.name} och verifierat att verksamheten drivs av legitimerad personal registrerad hos Socialstyrelsen (eller certifierad yrkesutbildning för massörer).
+              {isMassageOnly ? (
+                <>
+                  Mottagningen ligger i {clinic.neighborhood || city.name}, {city.name}, och erbjuder{" "}
+                  <strong className="text-ink">massage</strong>.
+                </>
+              ) : (
+                <>
+                  Kliniken ligger i {clinic.neighborhood || city.name}, {city.name}, och tar emot patienter för
+                  {" "}
+                  {clinic.services.map((s: string, i: number) => (
+                    <span key={s}>
+                      {i > 0 && (i === clinic.services.length - 1 ? " och " : ", ")}
+                      <strong className="text-ink">{serviceLabels[s as ServiceSlug]?.singular.toLowerCase() || s}</strong>
+                    </span>
+                  ))}
+                  . Nakima har redaktionellt granskat {clinic.name} och verifierat att verksamheten drivs av legitimerad personal registrerad hos Socialstyrelsen (eller certifierad yrkesutbildning för massörer).
+                </>
+              )}
             </p>
           </div>
 
@@ -428,24 +484,37 @@ function ClinicPage() {
             <h2 className="font-serif text-3xl md:text-4xl mb-4">
               Så går ett första besök normalt till
             </h2>
-            <ol className="space-y-4 text-ink-soft leading-relaxed">
-              <li className="border-l-2 border-orange pl-4">
-                <strong className="text-ink font-serif text-lg block mb-1">1. Anamnes</strong>
-                Samtal där behandlaren går igenom dina besvär, sjukdomshistorik och livssituation för att förstå orsakerna.
-              </li>
-              <li className="border-l-2 border-orange pl-4">
-                <strong className="text-ink font-serif text-lg block mb-1">2. Fysisk undersökning</strong>
-                Rörlighets- och funktionstester av leder, muskler och nerver för att lokalisera problemets ursprung.
-              </li>
-              <li className="border-l-2 border-orange pl-4">
-                <strong className="text-ink font-serif text-lg block mb-1">3. Behandling</strong>
-                Manuella tekniker anpassade efter din diagnos: mobilisering, mjukdelsbehandling och/eller manipulation.
-              </li>
-              <li className="border-l-2 border-orange pl-4">
-                <strong className="text-ink font-serif text-lg block mb-1">4. Träningsråd & uppföljning</strong>
-                Du får med dig hemövningar och en plan för uppföljande besök om det behövs.
-              </li>
-            </ol>
+            {isMassageOnly ? (
+              <ol className="space-y-4 text-ink-soft leading-relaxed">
+                <li className="border-l-2 border-orange pl-4">
+                  <strong className="text-ink font-serif text-lg block mb-1">1. Kort inledande samtal</strong>
+                  Besöket börjar med ett kort samtal om dina önskemål, önskat tryck och vilka fokusområden du vill att behandlingen ska inriktas på.
+                </li>
+                <li className="border-l-2 border-orange pl-4">
+                  <strong className="text-ink font-serif text-lg block mb-1">2. Behandling</strong>
+                  Massage anpassad efter dina behov, önskemål och fokusområden.
+                </li>
+              </ol>
+            ) : (
+              <ol className="space-y-4 text-ink-soft leading-relaxed">
+                <li className="border-l-2 border-orange pl-4">
+                  <strong className="text-ink font-serif text-lg block mb-1">1. Anamnes</strong>
+                  Samtal där behandlaren går igenom dina besvär, sjukdomshistorik och livssituation för att förstå orsakerna.
+                </li>
+                <li className="border-l-2 border-orange pl-4">
+                  <strong className="text-ink font-serif text-lg block mb-1">2. Fysisk undersökning</strong>
+                  Rörlighets- och funktionstester av leder, muskler och nerver för att lokalisera problemets ursprung.
+                </li>
+                <li className="border-l-2 border-orange pl-4">
+                  <strong className="text-ink font-serif text-lg block mb-1">3. Behandling</strong>
+                  Manuella tekniker anpassade efter din diagnos: mobilisering, mjukdelsbehandling och/eller manipulation.
+                </li>
+                <li className="border-l-2 border-orange pl-4">
+                  <strong className="text-ink font-serif text-lg block mb-1">4. Träningsråd & uppföljning</strong>
+                  Du får med dig hemövningar och en plan för uppföljande besök om det behövs.
+                </li>
+              </ol>
+            )}
           </div>
 
           {/* Behandlingar chips */}
@@ -626,7 +695,11 @@ function ClinicPage() {
           {/* Price */}
           <div className="border border-ink/15 bg-paper p-6">
             <h2 className="font-serif text-2xl mb-4">
-              {clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0 ? "Pris" : "Prisnivå"}
+              {clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0
+                ? "Pris"
+                : priceListUrl
+                  ? "Prislista"
+                  : "Prisnivå"}
             </h2>
             {clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0 ? (
               <>
@@ -643,7 +716,19 @@ function ClinicPage() {
                   aktuell prislista.
                 </p>
               </>
-            ) : (
+            ) : priceListUrl ? (
+              <p className="text-sm text-ink-soft leading-relaxed">
+                Se aktuell prislista direkt på klinikens webbplats:{" "}
+                <a
+                  href={priceListUrl}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="text-ink underline hover:text-orange break-all"
+                >
+                  {priceListUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                </a>
+              </p>
+            ) : price ? (
               <>
                 <div className="flex items-baseline gap-3 mb-2">
                   <span className="text-orange text-2xl">{price.dots}</span>
@@ -654,6 +739,10 @@ function ClinicPage() {
                   webbplats eller kontakta kliniken för aktuell prislista.
                 </p>
               </>
+            ) : (
+              <p className="text-sm text-ink-soft">
+                Se klinikens webbplats eller kontakta kliniken för aktuell prislista.
+              </p>
             )}
           </div>
         </aside>

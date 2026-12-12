@@ -9771,9 +9771,11 @@ export interface ClinicFaqInput {
   phone: string;
   website?: string | null;
   bookingUrl: string | null;
-  priceLevel: 1 | 2 | 3;
+  priceLevel: 1 | 2 | 3 | null;
   priceFirstVisitSek?: number | null;
+  priceListUrl?: string | null;
   firstVisitDurationMin?: number | null;
+  practitioners?: string[] | null;
   services: ServiceSlug[];
 }
 
@@ -9782,7 +9784,9 @@ export interface ClinicFaqInput {
 export function getClinicFaq(clinic: ClinicFaqInput, city: City): { q: string; a: string }[] {
   const primaryService = clinic.services[0] ?? "naprapat";
   const serviceName = serviceLabels[primaryService].singular.toLowerCase();
-  const price = getPriceLevelInfo(clinic.priceLevel);
+  const isMassageOnly =
+    clinic.services.length > 0 && clinic.services.every((s) => s === "massage");
+  const price = clinic.priceLevel ? getPriceLevelInfo(clinic.priceLevel) : null;
 
   const bookingAnswer = clinic.bookingUrl
     ? `Du kan boka tid online direkt via klinikens bokningssystem${
@@ -9797,12 +9801,42 @@ export function getClinicFaq(clinic: ClinicFaqInput, city: City): { q: string; a
   const priceAnswer =
     clinic.priceFirstVisitSek && clinic.priceFirstVisitSek > 0
       ? `En behandling (första besök) hos ${clinic.name} kostar ${clinic.priceFirstVisitSek} kr enligt vår senaste uppgift. Se klinikens webbplats eller bokningssida för aktuell prislista och eventuella andra behandlingstyper.`
-      : `${clinic.name} ligger på prisnivå ${price.dots} (${price.label}) – vanligtvis ${price.range} för en behandling. Se klinikens webbplats eller kontakta kliniken för aktuell prislista.`;
+      : clinic.priceListUrl
+        ? `Se aktuell prislista direkt på ${clinic.name}s webbplats: ${clinic.priceListUrl}`
+        : price
+          ? `${clinic.name} ligger på prisnivå ${price.dots} (${price.label}) – vanligtvis ${price.range} för en behandling. Se klinikens webbplats eller kontakta kliniken för aktuell prislista.`
+          : `Se klinikens webbplats eller kontakta ${clinic.name} för aktuell prislista.`;
 
   const durationSentence =
     clinic.firstVisitDurationMin && clinic.firstVisitDurationMin > 0
       ? `Ett första besök hos ${clinic.name} är ${clinic.firstVisitDurationMin} minuter.`
       : `Tidsåtgången varierar mellan olika kliniker (ofta 30–60 minuter) – se klinikens bokningssida för exakt besökslängd.`;
+
+  const visiblePractitioners = (clinic.practitioners ?? []).filter(
+    (p) => p && !p.toLowerCase().startsWith("email:")
+  );
+
+  const firstVisitFaq = isMassageOnly
+    ? {
+        q: `Vad händer vid mitt första besök?`,
+        a: `Första besöket börjar med ett kort samtal om önskemål, tryck och fokusområden, följt av själva massagebehandlingen. ${durationSentence}`,
+      }
+    : {
+        q: `Vad händer vid mitt första besök?`,
+        a: `Vid första besöket gör ${serviceName}en normalt en anamnes (samtal om dina besvär), följt av en fysisk undersökning för att lokalisera orsaken. Därefter påbörjas behandling och du får med dig råd om träning eller ergonomi. ${durationSentence}`,
+      };
+
+  const credentialFaq = isMassageOnly
+    ? {
+        q: `Vilken utbildning har behandlaren hos ${clinic.name}?`,
+        a: visiblePractitioners.length
+          ? `${visiblePractitioners.join(", ")}. Massage är inte ett legitimationsyrke hos Socialstyrelsen.`
+          : `${clinic.name} erbjuder massage utförd av utbildad massör. Massage är inte ett legitimationsyrke hos Socialstyrelsen.`,
+      }
+    : {
+        q: `Är ${clinic.name} legitimerad vårdgivare?`,
+        a: `Ja. ${clinic.name} drivs av legitimerad ${serviceName} registrerad hos Socialstyrelsen. Nakima verifierar alla kliniker innan de publiceras i katalogen.`,
+      };
 
   return [
     {
@@ -9817,14 +9851,8 @@ export function getClinicFaq(clinic: ClinicFaqInput, city: City): { q: string; a
       q: `Vad kostar en behandling hos ${clinic.name}?`,
       a: priceAnswer,
     },
-    {
-      q: `Vad händer vid mitt första besök?`,
-      a: `Vid första besöket gör ${serviceName}en normalt en anamnes (samtal om dina besvär), följt av en fysisk undersökning för att lokalisera orsaken. Därefter påbörjas behandling och du får med dig råd om träning eller ergonomi. ${durationSentence}`,
-    },
-    {
-      q: `Är ${clinic.name} legitimerad vårdgivare?`,
-      a: `Ja. ${clinic.name} drivs av legitimerad ${serviceName} registrerad hos Socialstyrelsen. Nakima verifierar alla kliniker innan de publiceras i katalogen.`,
-    },
+    firstVisitFaq,
+    credentialFaq,
     {
       q: `Kan jag använda friskvårdsbidrag hos ${clinic.name}?`,
       a: `Massage täcks av friskvårdsbidraget hos de flesta arbetsgivare. Naprapati och kiropraktik räknas normalt som sjukvård och täcks inte av friskvårdsbidrag, men kan vara avdragsgillt via privat vårdförsäkring. Kontrollera med kliniken och din arbetsgivare.`,
