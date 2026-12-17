@@ -754,21 +754,21 @@ function CityPage() {
         </div>
       </section>
 
-      {/* 5. "Var har du ont?" */}
-      <section aria-label="Filtrera efter besvär" className="max-w-7xl mx-auto px-4 md:px-6 pb-6">
-        <div className="border-t border-ink/10 pt-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-            <h2 className="font-serif text-2xl text-ink">Var har du ont?</h2>
-            <Link
-              to="/magasin/$slug"
-              params={{ slug: "naprapat-kiropraktor-eller-fysioterapeut" }}
-              className="text-sm font-medium text-ink underline underline-offset-4 hover:opacity-80"
-            >
-              Osäker på yrke? Jämför naprapat, kiropraktor och fysio →
-            </Link>
-          </div>
+      {/* 5. "Var har du ont?" — visas bara när minst 2 besvär matchar kliniker på sidan */}
+      {availableSymptoms.length >= 2 && (
+        <section aria-label="Filtrera efter besvär" className="max-w-7xl mx-auto px-4 md:px-6 pb-6">
+          <div className="border-t border-ink/10 pt-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <h2 className="font-serif text-2xl text-ink">Var har du ont?</h2>
+              <Link
+                to="/magasin/$slug"
+                params={{ slug: "naprapat-kiropraktor-eller-fysioterapeut" }}
+                className="text-sm font-medium text-ink underline underline-offset-4 hover:opacity-80"
+              >
+                Osäker på yrke? Jämför naprapat, kiropraktor och fysio →
+              </Link>
+            </div>
 
-          {availableSymptoms.length > 0 && (
             <div className="flex flex-nowrap md:flex-wrap gap-2 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0">
               {availableSymptoms.map((opt) => {
                 const isActive = besvar === opt.slug;
@@ -791,9 +791,9 @@ function CityPage() {
                 );
               })}
             </div>
-          )}
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
 
       {/* 6. Filterrad (Desktop sticky + Mobile sticky) */}
       <section
@@ -1318,6 +1318,11 @@ function CityPage() {
                 Information
               </div>
               <ul className="space-y-2">
+                <li>
+                  <Link to="/ai-info" className="hover:text-paper">
+                    Fakta om Nakima
+                  </Link>
+                </li>
                 <li>
                   <Link to="/sa-granskar-vi" className="hover:text-paper">
                     Så granskar vi

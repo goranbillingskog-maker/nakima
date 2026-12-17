@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AiInfoRouteImport } from './routes/ai-info'
 import { Route as AnsvarsfriskrivningRouteImport } from './routes/ansvarsfriskrivning'
 import { Route as IntegritetspolicyRouteImport } from './routes/integritetspolicy'
 import { Route as KontaktRouteImport } from './routes/kontakt'
@@ -26,6 +27,11 @@ import { Route as MagasinGuideSlugRouteImport } from './routes/magasin.guide.$sl
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiInfoRoute = AiInfoRouteImport.update({
+  id: '/ai-info',
+  path: '/ai-info',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AnsvarsfriskrivningRoute = AnsvarsfriskrivningRouteImport.update({
@@ -91,6 +97,7 @@ const MagasinGuideSlugRoute = MagasinGuideSlugRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-info': typeof AiInfoRoute
   '/ansvarsfriskrivning': typeof AnsvarsfriskrivningRoute
   '/integritetspolicy': typeof IntegritetspolicyRoute
   '/kontakt': typeof KontaktRoute
@@ -106,6 +113,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ai-info': typeof AiInfoRoute
   '/ansvarsfriskrivning': typeof AnsvarsfriskrivningRoute
   '/integritetspolicy': typeof IntegritetspolicyRoute
   '/kontakt': typeof KontaktRoute
@@ -121,6 +129,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ai-info': typeof AiInfoRoute
   '/ansvarsfriskrivning': typeof AnsvarsfriskrivningRoute
   '/integritetspolicy': typeof IntegritetspolicyRoute
   '/kontakt': typeof KontaktRoute
@@ -138,6 +147,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ai-info'
     | '/ansvarsfriskrivning'
     | '/integritetspolicy'
     | '/kontakt'
@@ -153,6 +163,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/ai-info'
     | '/ansvarsfriskrivning'
     | '/integritetspolicy'
     | '/kontakt'
@@ -167,6 +178,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/ai-info'
     | '/ansvarsfriskrivning'
     | '/integritetspolicy'
     | '/kontakt'
@@ -183,6 +195,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AiInfoRoute: typeof AiInfoRoute
   AnsvarsfriskrivningRoute: typeof AnsvarsfriskrivningRoute
   IntegritetspolicyRoute: typeof IntegritetspolicyRoute
   KontaktRoute: typeof KontaktRoute
@@ -202,6 +215,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-info': {
+      id: '/ai-info'
+      path: '/ai-info'
+      fullPath: '/ai-info'
+      preLoaderRoute: typeof AiInfoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ansvarsfriskrivning': {
@@ -307,6 +327,7 @@ const ServiceCityRouteWithChildren = ServiceCityRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiInfoRoute: AiInfoRoute,
   AnsvarsfriskrivningRoute: AnsvarsfriskrivningRoute,
   IntegritetspolicyRoute: IntegritetspolicyRoute,
   KontaktRoute: KontaktRoute,

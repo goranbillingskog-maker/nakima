@@ -591,6 +591,11 @@ function ServiceLandingPage() {
               </div>
               <ul className="space-y-2">
                 <li>
+                  <Link to="/ai-info" className="hover:text-paper">
+                    Fakta om Nakima
+                  </Link>
+                </li>
+                <li>
                   <Link to="/sa-granskar-vi" className="hover:text-paper">
                     Så granskar vi
                   </Link>

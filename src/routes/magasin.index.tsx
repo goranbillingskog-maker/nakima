@@ -109,6 +109,7 @@ function MagasinIndex() {
                 Information
               </h4>
               <ul className="space-y-3 text-sm text-sage/80">
+                <li><Link to="/ai-info" className="hover:text-paper transition-colors">Fakta om Nakima</Link></li>
                 <li><Link to="/kontakt" className="hover:text-paper transition-colors">Kontakta oss</Link></li>
                 <li><Link to="/integritetspolicy" className="hover:text-paper transition-colors">Integritetspolicy</Link></li>
                 <li><Link to="/ansvarsfriskrivning" className="hover:text-paper transition-colors">Ansvarsfriskrivning</Link></li>

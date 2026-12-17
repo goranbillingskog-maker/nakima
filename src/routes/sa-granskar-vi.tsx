@@ -116,7 +116,10 @@ function SaGranskarViPage() {
               Sveriges redaktionella guide till manuell medicin.
             </p>
           </div>
-          <div className="flex gap-8">
+          <div className="flex flex-wrap gap-8">
+            <Link to="/ai-info" className="hover:text-paper">
+              Fakta om Nakima
+            </Link>
             <Link to="/kontakt" className="hover:text-paper">
               Kontakta oss
             </Link>

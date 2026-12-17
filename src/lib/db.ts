@@ -385,3 +385,147 @@ export async function fetchServiceOverview(
     cities,
   };
 }
+
+export interface AiInfoCategoryCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface AiInfoStats {
+  totalClinics: number;
+  categories: AiInfoCategoryCount[];
+  cityCount: number;
+  latestUpdatedIso: string | null;
+}
+
+/**
+ * Fetches live aggregate statistics across all published clinics for /ai-info.
+ */
+export async function fetchAiInfoStats(): Promise<AiInfoStats> {
+  if (!supabase) {
+    return {
+      totalClinics: 0,
+      categories: [
+        { key: "massage", label: "Massage", count: 0 },
+        { key: "naprapat", label: "Naprapat", count: 0 },
+        { key: "fysioterapeut", label: "Fysioterapi", count: 0 },
+        { key: "kiropraktor", label: "Kiropraktor", count: 0 },
+      ],
+      cityCount: 0,
+      latestUpdatedIso: null,
+    };
+  }
+
+  const allRows: Array<{
+    region: string | null;
+    has_naprapat: boolean | null;
+    has_kiropraktor: boolean | null;
+    has_massage: boolean | null;
+    has_fysioterapeut: boolean | null;
+    services: string[] | string | null;
+    updated_at: string | null;
+    last_verified_at: string | null;
+  }> = [];
+
+  const pageSize = 1000;
+  let from = 0;
+  while (true) {
+    const { data, error } = await supabase
+      .from("clinics")
+      .select(
+        "region, has_naprapat, has_kiropraktor, has_massage, has_fysioterapeut, services, updated_at, last_verified_at"
+      )
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      console.error("Error fetching AI info stats:", error);
+      break;
+    }
+    if (!data || data.length === 0) break;
+    allRows.push(...(data as any[]));
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  let massageCount = 0;
+  let naprapatCount = 0;
+  let fysioterapiCount = 0;
+  let kiropraktorCount = 0;
+  const extraCategories = new Map<string, { label: string; count: number }>();
+  const citySet = new Set<string>();
+  let latestTs = 0;
+  let latestStr: string | null = null;
+
+  for (const row of allRows) {
+    if (row.has_massage) massageCount += 1;
+    if (row.has_naprapat) naprapatCount += 1;
+    if (row.has_fysioterapeut) fysioterapiCount += 1;
+    if (row.has_kiropraktor) kiropraktorCount += 1;
+
+    if (row.region && row.region.trim()) {
+      citySet.add(row.region.trim().toLowerCase());
+    }
+
+    // Check services column for any additional categories beyond the 4 boolean columns
+    if (row.services) {
+      const rawTokens = Array.isArray(row.services)
+        ? row.services.flatMap((s) => (typeof s === "string" ? s.split(/[|,]/) : []))
+        : typeof row.services === "string"
+          ? row.services.split(/[|,]/)
+          : [];
+      const seenExtraForRow = new Set<string>();
+      for (const token of rawTokens) {
+        const trimmed = token.trim();
+        if (!trimmed) continue;
+        const lower = trimmed.toLowerCase();
+        const isKnown =
+          lower.includes("naprapat") ||
+          lower.includes("kiroprakt") ||
+          lower.includes("massage") ||
+          lower.includes("massör") ||
+          lower.includes("fysiotera") ||
+          lower.includes("sjukgymnast") ||
+          lower.includes("fysio");
+        if (isKnown || seenExtraForRow.has(lower)) continue;
+        seenExtraForRow.add(lower);
+        const existing = extraCategories.get(lower);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          const label = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+          extraCategories.set(lower, { label, count: 1 });
+        }
+      }
+    }
+
+    for (const candidate of [row.updated_at, row.last_verified_at]) {
+      if (!candidate) continue;
+      const ts = new Date(candidate).getTime();
+      if (!Number.isNaN(ts) && ts > latestTs) {
+        latestTs = ts;
+        latestStr = candidate;
+      }
+    }
+  }
+
+  const categories: AiInfoCategoryCount[] = [
+    { key: "massage", label: "Massage", count: massageCount },
+    { key: "naprapat", label: "Naprapat", count: naprapatCount },
+    { key: "fysioterapeut", label: "Fysioterapi", count: fysioterapiCount },
+    { key: "kiropraktor", label: "Kiropraktor", count: kiropraktorCount },
+  ];
+
+  const sortedExtras = Array.from(extraCategories.entries())
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(([key, val]) => ({ key, label: val.label, count: val.count }));
+
+  categories.push(...sortedExtras);
+
+  return {
+    totalClinics: allRows.length,
+    categories,
+    cityCount: citySet.size,
+    latestUpdatedIso: latestStr,
+  };
+}
