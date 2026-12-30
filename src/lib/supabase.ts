@@ -16,6 +16,13 @@ export const supabase = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null as any;
 
+export interface ClinicPriceItem {
+  label: string;
+  price_sek: number;
+  duration_min?: number | null;
+  is_region_tariff?: boolean;
+}
+
 export interface DatabaseClinic {
   slug: string;
   name: string;
@@ -78,4 +85,8 @@ export interface DatabaseClinic {
   clinic_verified_at?: string | null;
   first_visit_duration_min?: number | null;
   symptoms?: string[] | null;
+  // Structured clinic price list (from clinic's own website, never Bokadirekt):
+  prices?: ClinicPriceItem[] | null;
+  price_source_url?: string | null;
+  price_verified_at?: string | null;
 }

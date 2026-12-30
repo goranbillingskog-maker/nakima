@@ -44,6 +44,18 @@ function mapClinicFields(clinic: any): DatabaseClinic {
     has_frikort: clinic.has_frikort ?? clinic.frikort ?? null,
     clinic_verified_at: clinic.clinic_verified_at ?? null,
     symptoms: Array.isArray(clinic.symptoms) ? clinic.symptoms : [],
+    prices: Array.isArray(clinic.prices)
+      ? clinic.prices.filter(
+          (item: any) =>
+            item &&
+            typeof item.label === "string" &&
+            item.label.trim().length > 0 &&
+            typeof item.price_sek === "number" &&
+            item.price_sek > 0
+        )
+      : [],
+    price_source_url: clinic.price_source_url ?? null,
+    price_verified_at: clinic.price_verified_at ?? null,
   };
 }
 

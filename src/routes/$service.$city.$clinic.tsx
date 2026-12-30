@@ -48,7 +48,9 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
     const related = await fetchRelatedClinics(clinic, 3);
     
     const priceListUrl =
-      clinic.source_urls?.find((u: string) => /\/priser\b/i.test(u)) ?? null;
+      clinic.price_source_url ||
+      clinic.source_urls?.find((u: string) => /\/priser\b/i.test(u)) ||
+      null;
 
     // Create FAQ using the clinic's live database fields
     const faq = getClinicFaq(
@@ -153,6 +155,37 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
     if (clinic.languages?.length) medicalBusiness.knowsLanguage = clinic.languages;
     if (clinic.payment_methods?.length)
       medicalBusiness.paymentAccepted = clinic.payment_methods.join(", ");
+    if (clinic.prices && clinic.prices.length > 0) {
+      medicalBusiness.makesOffer = clinic.prices.slice(0, 12).map((item) => ({
+        "@type": "Offer",
+        priceCurrency: "SEK",
+        price: item.price_sek,
+        itemOffered: {
+          "@type": "Service",
+          name: item.duration_min
+            ? `${item.label} (${item.duration_min} min)`
+            : item.label,
+        },
+        ...(clinic.price_source_url ? { url: clinic.price_source_url } : {}),
+      }));
+    } else if (clinic.price_first_visit_sek && clinic.price_first_visit_sek > 0) {
+      medicalBusiness.makesOffer = [
+        {
+          "@type": "Offer",
+          priceCurrency: "SEK",
+          price: clinic.price_first_visit_sek,
+          itemOffered: {
+            "@type": "Service",
+            name:
+              clinic.has_regionavtal && clinic.price_first_visit_sek <= 400
+                ? "Patientavgift (regionavtal)"
+                : `${label.singular}behandling`,
+          },
+          ...(clinic.price_source_url ? { url: clinic.price_source_url } : {}),
+        },
+      ];
+    }
+
     if (clinic.booking_url) {
       medicalBusiness.potentialAction = {
         "@type": "ReserveAction",
@@ -257,7 +290,16 @@ function ClinicPage() {
   const priceLevel = clinic.price_level ?? null;
   const price = priceLevel ? getPriceLevelInfo(priceLevel) : null;
   const priceListUrl =
-    clinic.source_urls?.find((u: string) => /\/priser\b/i.test(u)) ?? null;
+    clinic.price_source_url ||
+    clinic.source_urls?.find((u: string) => /\/priser\b/i.test(u)) ||
+    null;
+  const clinicPrices = clinic.prices ?? [];
+  const hasAnyDuration = clinicPrices.some((p) => Boolean(p.duration_min));
+  const isRegionTariffHero = Boolean(
+    clinic.has_regionavtal &&
+      clinic.price_first_visit_sek &&
+      clinic.price_first_visit_sek <= 400
+  );
   const isMassageOnly =
     clinic.services.length > 0 &&
     clinic.services.every((s: string) => s === "massage") &&
@@ -392,9 +434,11 @@ function ClinicPage() {
                     : `${clinic.price_first_visit_sek} kr`}
                 </div>
                 <div className="uppercase tracking-widest text-[10px]">
-                  {isMassageOnly
-                    ? "Massage"
-                    : `Första besök${price ? ` · ${price.label}` : ""}`}
+                  {isRegionTariffHero
+                    ? `Patientavgift${clinic.has_frikort ? " · Frikort gäller" : ""}`
+                    : isMassageOnly
+                      ? "Massage"
+                      : `Första besök${price ? ` · ${price.label}` : ""}`}
                   {priceListUrl && (
                     <>
                       {" · "}
@@ -524,6 +568,92 @@ function ClinicPage() {
               )}
             </p>
           </div>
+
+          {/* Structured price table (only rendered when verified own-website prices exist) */}
+          {clinicPrices.length > 0 && (
+            <div>
+              <h2
+                id="clinic-prices-heading"
+                className="font-serif text-3xl md:text-4xl mb-4"
+              >
+                Priser &amp; behandlingar
+              </h2>
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="clinic-prices-heading"
+                className="overflow-x-auto border border-ink/15 bg-sage/20"
+              >
+                <table className="w-full text-left border-collapse text-sm">
+                  <caption className="sr-only">
+                    Prislista för {clinic.name}
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-ink/15 bg-sage/40 text-[10px] font-bold uppercase tracking-widest text-ink-soft">
+                      <th scope="col" className="py-3 px-4">
+                        Behandling
+                      </th>
+                      {hasAnyDuration && (
+                        <th scope="col" className="py-3 px-4 whitespace-nowrap">
+                          Tid
+                        </th>
+                      )}
+                      <th
+                        scope="col"
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                      >
+                        Pris
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ink/10">
+                    {clinicPrices.map((item, idx) => (
+                      <tr key={`${item.label}-${item.price_sek}-${idx}`}>
+                        <th
+                          scope="row"
+                          className="py-3 px-4 font-normal text-ink"
+                        >
+                          {item.label}
+                          {item.is_region_tariff && (
+                            <span className="ml-2 inline-block bg-sage px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-ink-soft">
+                              Patientavgift
+                            </span>
+                          )}
+                        </th>
+                        {hasAnyDuration && (
+                          <td className="py-3 px-4 text-ink-soft whitespace-nowrap">
+                            {item.duration_min ? `${item.duration_min} min` : "—"}
+                          </td>
+                        )}
+                        <td className="py-3 px-4 text-right font-medium text-ink whitespace-nowrap">
+                          {item.price_sek.toLocaleString("sv-SE")} kr
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-3 text-xs text-ink-soft">
+                Priser hämtade från{" "}
+                {priceListUrl ? (
+                  <a
+                    href={priceListUrl}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="underline text-ink hover:text-orange transition-colors"
+                  >
+                    klinikens webbplats
+                  </a>
+                ) : (
+                  "klinikens webbplats"
+                )}
+                {clinic.price_verified_at
+                  ? ` (kontrollerat ${clinic.price_verified_at})`
+                  : ""}
+                . Kontrollera alltid aktuellt pris vid bokning.
+              </p>
+            </div>
+          )}
 
           {/* Treatment explainer */}
           <div>
