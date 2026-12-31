@@ -24,58 +24,128 @@ PRICE_SUFFIX_RE = re.compile(
 )
 LEADING_JUNK_RE = re.compile(r"^[\s|•●\-–:,.*]+")
 MULTI_SPACE_RE = re.compile(r"\s+")
-
+DURATION_IN_LABEL_RE = re.compile(
+    r"\b(15|20|25|30|40|45|50|60|75|80|90|105|120)\s*(?:min|minuter)\b",
+    re.IGNORECASE,
+)
+TRAILING_BARE_MIN_RE = re.compile(r"\b(30|45|60|75|90|120)$")
 PROSE_LABEL_RE = re.compile(
     r"^(?:ett\s+|en\s+|av\s+|boka\s+|hos\s+oss|vi\s+|du\s+|för\s+dig|pris\s+per\s+)|(?:kostar|betalar\s+du|gäller|ingår\s+i)$",
     re.IGNORECASE,
 )
+SKIP_ITEM_RE = re.compile(
+    r"(?:epassi|friskvårdsportal|rabattkort|klippkort|presentkort|3-kort|5-kort|10-kort)",
+    re.IGNORECASE,
+)
 
-def clean_price_label(raw_label: str, is_region_tariff: bool, duration_min):
+def normalize_caps(s: str) -> str:
+    letters = [c for c in s if c.isalpha()]
+    if len(letters) >= 5 and sum(1 for c in letters if c.isupper()) / len(letters) > 0.75:
+        return s[0].upper() + s[1:].lower()
+    return s[0].upper() + s[1:] if s else s
+
+def clean_price_item(raw_label: str, fallback_dur, is_region_tariff: bool, is_massage_only: bool):
     s = (raw_label or "").strip()
-    # Strip trailing price repetitions so the table doesn't show "Massage 60 min 900 kr | 900 kr"
+    if SKIP_ITEM_RE.search(s):
+        return None, None
+
+    # Always prefer duration explicitly written inside this item's own label
+    own_dur_m = DURATION_IN_LABEL_RE.search(s)
+    if own_dur_m:
+        dur = int(own_dur_m.group(1))
+    else:
+        # Check for labels like "MASSAGE 30"
+        s_no_price = PRICE_SUFFIX_RE.sub("", s).strip()
+        bare_m = TRAILING_BARE_MIN_RE.search(s_no_price)
+        if bare_m and re.search(r"massage|behandling", s_no_price, re.I):
+            dur = int(bare_m.group(1))
+        else:
+            # Only keep fallback_dur if label doesn't mention a conflicting number or isn't a bare duration
+            dur = fallback_dur
+
     s = PRICE_SUFFIX_RE.sub("", s)
     s = LEADING_JUNK_RE.sub("", s)
     s = MULTI_SPACE_RE.sub(" ", s).strip(" |-–:,.")
+
+    # Remove redundant duration from label when we already have dur in the Tid column
+    if dur:
+        stripped_dur = re.sub(
+            rf"(?:^|\s*[-–:,|]\s*|\s+){dur}\s*(?:min|minuter)?(?:\s*[-–:,|]\s*|\s+|$)",
+            " ",
+            s,
+            flags=re.IGNORECASE,
+        )
+        stripped_dur = MULTI_SPACE_RE.sub(" ", stripped_dur).strip(" |-–:,.")
+        if stripped_dur and len(stripped_dur) >= 3:
+            s = stripped_dur
+        else:
+            # Label was ONLY "60 min" or "30min"
+            s = "Massage" if is_massage_only else "Behandling"
+
     if not s or len(s) < 3 or re.fullmatch(r"[\d\s\-–:,./]+", s) or PROSE_LABEL_RE.search(s):
         if is_region_tariff:
-            return "Patientavgift (regionavtal)"
-        if duration_min:
-            return f"Behandling ({duration_min} min)"
-        return "Behandling"
-    # Truncate overly long prose snippets cleanly
+            s = "Patientavgift (regionavtal)"
+        elif is_massage_only:
+            s = "Massage"
+        else:
+            s = "Behandling"
+
     if len(s) > 64:
         cut = s[:64].rsplit(" ", 1)[0].rstrip(",;:-–")
         s = cut if len(cut) >= 15 else s[:64]
-    return s[0].upper() + s[1:] if s else s
+
+    return normalize_caps(s), dur
 
 def build_clean_items(record):
     raw_items = record.get("items") or []
+    services = record.get("services") or []
+    is_massage_only = services == ["massage"]
+    primary_price = record.get("price_first_visit_sek")
+
     cleaned = []
-    seen = set()
+    seen_exact = set()
+    by_label_dur = {}
+
     for it in raw_items:
         p = it.get("price_sek")
         if not isinstance(p, int) or p < 150 or p > 2500:
             continue
-        dur = it.get("duration_min")
         is_reg = bool(it.get("is_region_tariff"))
-        label = clean_price_label(it.get("label", ""), is_reg, dur)
-        key = (label.lower(), p, dur)
-        if key in seen:
+        label, dur = clean_price_item(it.get("label", ""), it.get("duration_min"), is_reg, is_massage_only)
+        if label is None:
             continue
-        seen.add(key)
+
+        # Deduplicate exact (label, price, dur)
+        exact_key = (label.lower(), p, dur)
+        if exact_key in seen_exact:
+            continue
+        seen_exact.add(exact_key)
+
+        # Deduplicate ambiguous identical (label, dur) with different prices (e.g. city switchers or Epassi)
+        ld_key = (label.lower(), dur)
+        if ld_key in by_label_dur:
+            # Keep the one matching primary_price if applicable; otherwise keep the first
+            prev_idx = by_label_dur[ld_key]
+            if primary_price and p == primary_price and cleaned[prev_idx]["price_sek"] != primary_price:
+                cleaned[prev_idx]["price_sek"] = p
+            continue
+
         entry = {"label": label, "price_sek": p}
         if dur:
             entry["duration_min"] = dur
         if is_reg:
             entry["is_region_tariff"] = True
+
+        by_label_dur[ld_key] = len(cleaned)
         cleaned.append(entry)
-        if len(cleaned) >= 12:
+        if len(cleaned) >= 10:
             break
+
     # Ensure at least the primary price exists
-    if not cleaned and record.get("price_first_visit_sek"):
+    if not cleaned and primary_price:
         entry = {
-            "label": "Patientavgift (regionavtal)" if record.get("has_regionavtal") else "Första besök / behandling",
-            "price_sek": record["price_first_visit_sek"],
+            "label": "Patientavgift (regionavtal)" if record.get("has_regionavtal") else ("Massage" if is_massage_only else "Första besök / behandling"),
+            "price_sek": primary_price,
         }
         if record.get("has_regionavtal"):
             entry["is_region_tariff"] = True
@@ -128,7 +198,7 @@ def main():
     with open(json_path, encoding="utf-8") as f:
         records = json.load(f)
 
-    print(f"Importing structured prices for {len(records)} clinics...")
+    print(f"Importing cleaned structured prices for {len(records)} clinics...")
 
     def patch_one(r):
         slug = r["slug"]
@@ -170,7 +240,7 @@ def main():
             except Exception as e:
                 errs.append((slug, str(e)[:80]))
 
-    print(f"Done! Updated {ok}/{len(records)} clinics with {total_rows} structured price items. Errors: {len(errs)}")
+    print(f"Done! Updated {ok}/{len(records)} clinics with {total_rows} cleaned structured price items. Errors: {len(errs)}")
     if errs:
         print("Sample errors:", errs[:5])
 

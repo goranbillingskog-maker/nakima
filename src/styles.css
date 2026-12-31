@@ -138,3 +138,17 @@
   .nakima-word-1, .nakima-word-2, .nakima-word-3, .nakima-word-4 { animation: none; }
   .nakima-word-2, .nakima-word-3, .nakima-word-4 { display: none; }
 }
+
+/* Native popover toggletip with progressive-enhancement CSS Anchor Positioning */
+[popover].nakima-toggletip {
+  max-inline-size: min(20rem, calc(100vw - 2rem));
+}
+
+@supports (position-area: block-end) {
+  [popover].nakima-toggletip {
+    inset: auto;
+    margin: 0.5rem 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}

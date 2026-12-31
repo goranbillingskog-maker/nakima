@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { SiteHeader } from "@/components/SiteHeader";
 import {
   getCity,
@@ -269,6 +269,8 @@ export const Route = createFileRoute("/$service/$city/$clinic")({
 function ClinicPage() {
   const { city, clinic, mappedClinic, related, faq, service } = Route.useLoaderData();
   const [heroImgError, setHeroImgError] = useState(false);
+  const [credentialTipOpen, setCredentialTipOpen] = useState(false);
+  const credentialTipId = useId();
   const tel = clinic.phone ? clinic.phone.replace(/\s/g, "") : "";
   const showHeroImage = Boolean(clinic.image_url && !heroImgError);
   const isLogoImage = /\blogo(?:typ)?\b/i.test(
@@ -295,6 +297,11 @@ function ClinicPage() {
     null;
   const clinicPrices = clinic.prices ?? [];
   const hasAnyDuration = clinicPrices.some((p) => Boolean(p.duration_min));
+  const primaryPriceDuration =
+    clinic.first_visit_duration_min ||
+    clinicPrices.find((p) => p.price_sek === clinic.price_first_visit_sek && p.duration_min)
+      ?.duration_min ||
+    null;
   const isRegionTariffHero = Boolean(
     clinic.has_regionavtal &&
       clinic.price_first_visit_sek &&
@@ -437,8 +444,8 @@ function ClinicPage() {
                   {isRegionTariffHero
                     ? `Patientavgift${clinic.has_frikort ? " · Frikort gäller" : ""}`
                     : isMassageOnly
-                      ? "Massage"
-                      : `Första besök${price ? ` · ${price.label}` : ""}`}
+                      ? `Massage${primaryPriceDuration ? ` · ${primaryPriceDuration} min` : ""}`
+                      : `Första besök${primaryPriceDuration ? ` · ${primaryPriceDuration} min` : price ? ` · ${price.label}` : ""}`}
                   {priceListUrl && (
                     <>
                       {" · "}
@@ -500,15 +507,71 @@ function ClinicPage() {
             {isMassageOnly ? (
               <>
                 <div className="font-serif text-3xl text-ink">Dipl.</div>
-                <div className="uppercase tracking-widest text-[10px]">
-                  Massör
+                <div className="uppercase tracking-widest text-[10px] inline-flex items-center gap-1.5">
+                  <span>Massör</span>
+                  <button
+                    type="button"
+                    popoverTarget={credentialTipId}
+                    popoverTargetAction="toggle"
+                    aria-expanded={credentialTipOpen}
+                    aria-label="Vad betyder diplomerad massör?"
+                    className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-ink/30 text-[10px] font-sans normal-case tracking-normal text-ink-soft hover:text-ink hover:border-ink transition-colors cursor-pointer"
+                  >
+                    i
+                  </button>
+                </div>
+                <div
+                  id={credentialTipId}
+                  popover="auto"
+                  role="tooltip"
+                  onToggle={(e) =>
+                    setCredentialTipOpen(
+                      (e.nativeEvent as ToggleEvent).newState === "open"
+                    )
+                  }
+                  className="nakima-toggletip border border-ink/20 bg-paper text-ink p-4 text-xs leading-relaxed shadow-lg"
+                >
+                  <strong className="block font-serif text-sm mb-1">
+                    Diplomerad / utbildad massör
+                  </strong>
+                  Massage är friskvård och inte ett legitimationsyrke hos
+                  Socialstyrelsen. Kliniken erbjuder massage utförd av utbildad
+                  massör.
                 </div>
               </>
             ) : (
               <>
-                <div className="font-serif text-3xl text-ink">Leg.</div>
-                <div className="uppercase tracking-widest text-[10px]">
-                  Socialstyrelsen
+                <div className="font-serif text-3xl text-ink">Legitimerad</div>
+                <div className="uppercase tracking-widest text-[10px] inline-flex items-center gap-1.5">
+                  <span>Socialstyrelsen</span>
+                  <button
+                    type="button"
+                    popoverTarget={credentialTipId}
+                    popoverTargetAction="toggle"
+                    aria-expanded={credentialTipOpen}
+                    aria-label="Vad betyder legitimerad av Socialstyrelsen?"
+                    className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-ink/30 text-[10px] font-sans normal-case tracking-normal text-ink-soft hover:text-ink hover:border-ink transition-colors cursor-pointer"
+                  >
+                    i
+                  </button>
+                </div>
+                <div
+                  id={credentialTipId}
+                  popover="auto"
+                  role="tooltip"
+                  onToggle={(e) =>
+                    setCredentialTipOpen(
+                      (e.nativeEvent as ToggleEvent).newState === "open"
+                    )
+                  }
+                  className="nakima-toggletip border border-ink/20 bg-paper text-ink p-4 text-xs leading-relaxed shadow-lg"
+                >
+                  <strong className="block font-serif text-sm mb-1">
+                    Legitimerad av Socialstyrelsen
+                  </strong>
+                  Skyddad yrkestitel som kräver godkänd högskoleutbildning och
+                  innebär lagstadgad patientsäkerhet, patientförsäkring och
+                  journalföring under Hälso- och sjukvårdslagen.
                 </div>
               </>
             )}
